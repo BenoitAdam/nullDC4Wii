@@ -57,7 +57,7 @@
 #include <math.h>
 #include <wiiuse/wpad.h>
 #include "dc/dc.h"
-#include "wii/wii_exit.h"  // ordered shutdown for the exit combo (EXIT FIX preset)
+#include "wii/wii_ingame_menu.h" // in-game overlay menu opened by the exit combo
 
 // Dreamcast button definitions
 #define key_CONT_C          (1 << 0)
@@ -279,9 +279,9 @@ void UpdateFishingRodState(u32 port)
 
     if (wiiButtons & WPAD_BUTTON_PLUS)  kcode[port] &= ~key_CONT_START;
 
-    // Exit combination
+    // Exit combination: opens the in-game overlay menu.
     if ((wiiButtons & WPAD_BUTTON_MINUS) && (wiiButtons & WPAD_BUTTON_PLUS))
-        WiiExitToLoader();
+        InGameMenu_RequestOpen();
 
     // Save previous accelerometer values for next frame
     prev_acc_x[port] = ax;

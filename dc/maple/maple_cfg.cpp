@@ -3,6 +3,7 @@
 #include "maple_helper.h"
 #include "maple_devs.h"
 #include "maple_cfg.h"
+#include "wii/wii_ingame_menu.h" // suppress guest input while the overlay is open
 
 // ============================================================================
 // Per-device update function declarations.
@@ -75,6 +76,27 @@ struct MapleConfigMap : IMapleConfigMap
 	{
 		if (!dev)
 			return;
+
+		// The in-game overlay owns the pad while it is open (or while the
+		// button that closed it is still held): report a neutral controller so
+		// menu navigation never leaks into the game. The keyboard path
+		// (pjs == nullptr) still has to dispatch so UpdateKeyboardState() can
+		// clear the key report it exposes.
+		if (InGameMenu_SuppressInput())
+		{
+			if (!pjs)
+			{
+				DispatchUpdateInputState(dev->bus_id);
+				return;
+			}
+
+			// PlainJoystickState's constructor is exactly the neutral state:
+			// kcode = 0xFFFF (nothing pressed), joy = 0x80 (centered),
+			// triggers = 0 (released). Assign rather than zeroing the fields,
+			// because 0 on an axis is full deflection, not centered.
+			*pjs = PlainJoystickState();
+			return;
+		}
 
 		DispatchUpdateInputState(dev->bus_id);
 

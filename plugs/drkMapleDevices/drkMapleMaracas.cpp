@@ -47,7 +47,7 @@
 #include <math.h>
 #include <wiiuse/wpad.h>
 #include "dc/dc.h"
-#include "wii/wii_exit.h"  // ordered shutdown for the exit combo (EXIT FIX preset)
+#include "wii/wii_ingame_menu.h" // in-game overlay menu opened by the exit combo
 
 // Dreamcast button definitions
 #define key_CONT_C          (1 << 0)
@@ -201,9 +201,9 @@ void UpdateMaracasState(u32 port)
     if (anyButtons & WPAD_BUTTON_LEFT)  kcode[port] &= ~key_CONT_DPAD_LEFT;
     if (anyButtons & WPAD_BUTTON_RIGHT) kcode[port] &= ~key_CONT_DPAD_RIGHT;
 
-    // Exit: MINUS + PLUS on either maraca Wiimote
+    // Exit combo: opens the in-game overlay menu on either maraca Wiimote.
     if (((wiiL | wiiR) & WPAD_BUTTON_MINUS) && ((wiiL | wiiR) & WPAD_BUTTON_PLUS))
-        WiiExitToLoader();
+        InGameMenu_RequestOpen();
 }
 
 /**

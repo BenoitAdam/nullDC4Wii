@@ -37,7 +37,7 @@
 #include <stdlib.h>
 #include <wiiuse/wpad.h>
 #include "dc/dc.h"
-#include "wii/wii_exit.h"  // ordered shutdown for the exit combo (EXIT FIX preset)
+#include "wii/wii_ingame_menu.h" // in-game overlay menu opened by the exit combo
 
 // Dreamcast controller button definitions (same as drkMapleDevices.cpp)
 #define key_CONT_C          (1 << 0)
@@ -197,9 +197,9 @@ void UpdateLightGunState(u32 port)
     if (wiiButtons & WPAD_BUTTON_LEFT)  kcode[port] &= ~key_CONT_DPAD_LEFT;
     if (wiiButtons & WPAD_BUTTON_RIGHT) kcode[port] &= ~key_CONT_DPAD_RIGHT;
 
-    // Exit combination: MINUS + PLUS simultaneously
+    // Exit combination: opens the in-game overlay menu.
     if ((wiiButtons & WPAD_BUTTON_MINUS) && (wiiButtons & WPAD_BUTTON_PLUS))
-        WiiExitToLoader();
+        InGameMenu_RequestOpen();
 }
 
 /**

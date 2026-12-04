@@ -9,6 +9,7 @@
 #include "regs.h"
 #include <ogc/system.h>
 #include <unistd.h>
+#include "wii/wii_ingame_menu.h" // host poll while the overlay is open
 
 // Game-preset controlled toggle (see wii/game_presets.h, wii/main.cpp).
 extern "C" int get_speed_limiter_preset();
@@ -40,11 +41,11 @@ extern "C" void ccall_census_dump(double seconds, double vbs);
 // Same probe, ARM7 JIT side (plugs/vbaARM/arm7_jit.cpp): exits, cache hits, C helpers.
 void arm_jit_census_dump(double seconds);
 
-// Host-side exit-combo poll (EXIT FIX = 3; see wii/wii_exit.cpp and
+// Host-side input poll (EXIT FIX = 3; see wii/wii_exit.cpp and
 // plugs/drkMapleDevices/drkMapleDevices.cpp ExitCombo_HostPoll()).
 //
 // The normal exit combo hangs off the Maple DMA the GAME issues, so a game
-// that stops polling Maple cannot be exited at all. Driving the same test
+// that stops polling Maple cannot be reached at all. Driving the same test
 // from the scanline counter below covers that: this counter advances for as
 // long as the SH4 core executes anything, whatever the guest code is doing.
 //
@@ -295,8 +296,11 @@ void FASTCALL libPvr_UpdatePvr(u32 cycles)
         spg_CurrentScanline = (spg_CurrentScanline + 1) % spg_ScanlineCount;
         spg_ScanlineSh4CycleCounter += spg_LineSh4Cycles;
 
-        // Host-side exit combo (EXIT FIX = 3), rate limited in scanlines.
-        if (EXIT_HOST_POLL())
+        // Host-side input poll (EXIT FIX >= 3), rate limited in scanlines.
+        // Also kept running while the overlay menu is open (or its opening
+        // combo is still held), so the menu stays navigable even when a game
+        // has stopped polling Maple.
+        if (EXIT_HOST_POLL() || InGameMenu_NeedsHostPoll())
         {
             static u32 s_exit_poll_lines = 0;
             if (++s_exit_poll_lines >= EXIT_HOST_POLL_LINES)

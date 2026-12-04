@@ -36,7 +36,7 @@
 #include <wiiuse/wpad.h>
 #include <ogc/usb.h>            // USB HID base
 #include "dc/dc.h"
-#include "wii/wii_exit.h"  // ordered shutdown for the exit combo (EXIT FIX preset)
+#include "wii/wii_ingame_menu.h" // in-game overlay menu opened by the exit combo
 
 // ============================================================================
 // Dreamcast keyboard report structure
@@ -144,9 +144,9 @@ static void FillWiimoteFallback(u32 port, DC_KeyboardReport *report)
     if ((held & WPAD_BUTTON_1)     && keyIdx < 6)
         report->keys[keyIdx++] = HID_KEY_SPACE;
 
-    // Exit: MINUS + PLUS
+    // Exit combo: opens the in-game overlay menu.
     if ((held & WPAD_BUTTON_MINUS) && (held & WPAD_BUTTON_PLUS))
-        WiiExitToLoader();
+        InGameMenu_RequestOpen();
 }
 
 /**
@@ -163,6 +163,12 @@ void UpdateKeyboardState(u32 port)
         return;
 
     memset(&kb_report[port], 0, sizeof(DC_KeyboardReport));
+
+    // Overlay menu open (or closing button still held): report no keys at all,
+    // so menu navigation cannot type into the game. The menu itself is driven
+    // host-side.
+    if (InGameMenu_SuppressInput())
+        return;
 
 #if USB_KBD_AVAILABLE
     // Try to read from USB HID keyboard for this player slot

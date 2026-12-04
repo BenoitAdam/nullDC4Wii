@@ -44,6 +44,7 @@ extern "C" int get_special_layout_preset(void);
 #include "plugs/drkMapleDevices/dc_pad_bits.h" // Dreamcast controller button definitions
 #include "wii/user_controls.h" // USER CFG special layout (fully user-remappable)
 #include "wii/wii_exit.h"     // ordered shutdown for the exit combo (EXIT FIX preset)
+#include "wii/wii_ingame_menu.h" // overlay menu opened by the old exit combo
 
 // Configuration constants
 #define MAX_CONTROLLERS 4
@@ -359,30 +360,31 @@ static void MapTriggers(u32 port, u32 wiiButtons, u32 gcButtons, u32 nunchuckBut
 }
 
 /**
- * Checks for exit combination and exits if detected
+ * Checks for the menu-opening combination.
  * @param wiiButtons Wii Remote button state
  * @param gcButtons GameCube controller button state
  * @param classicButtons Classic Controller button state (0 if not attached)
  */
 static inline void CheckExitCombination(u32 wiiButtons, u32 gcButtons, u32 classicButtons)
 {
-    // Exit on: MINUS+PLUS (Wiimote or Classic Controller) or R+L+Z (GameCube)
+    // Open the overlay on: MINUS+PLUS (Wiimote or Classic) or R+L+Z (GameCube).
+    // EXIT in the menu is what finally leaves the emulator.
     if ((wiiButtons & WPAD_BUTTON_MINUS && wiiButtons & WPAD_BUTTON_PLUS) ||
         ((classicButtons & WPAD_CLASSIC_BUTTON_MINUS) && (classicButtons & WPAD_CLASSIC_BUTTON_PLUS)) ||
         (gcButtons & PAD_TRIGGER_R && gcButtons & PAD_TRIGGER_L && gcButtons & PAD_TRIGGER_Z))
     {
-        WiiExitToLoader();
+        InGameMenu_RequestOpen();
     }
 }
 
 // ============================================================================
-// HOST-SIDE EXIT COMBO POLL  (EXIT FIX = 3)
+// HOST-SIDE INPUT POLL  (exit combo: EXIT FIX = 3; overlay menu: always once open)
 // ============================================================================
 //
 // CheckExitCombination() above only ever runs when the GUEST reads the pad:
 // it hangs off the Maple DMA the Dreamcast game issues. A game that stops
 // polling Maple - crashed, stuck in a boot loop, waiting on something that
-// never arrives - therefore cannot be exited at all, even though the
+// never arrives - therefore cannot be reached at all, even though the
 // emulator itself is still running perfectly well.
 //
 // This is the same test driven from the HOST side instead: SPG.cpp calls it
@@ -392,10 +394,16 @@ static inline void CheckExitCombination(u32 wiiButtons, u32 gcButtons, u32 class
 // a game that programs SPG_VBLANK.vbstart past the counter wrap never fires
 // a vblank event either (see the [SPG] notes in SPG.cpp).
 //
+// It is also what navigates the in-game overlay menu once it is open, so the
+// menu keeps working in exactly the case the EXIT FIX = 3 host poll exists for.
+//
 // Only the hardcoded combos are tested, never the USER CFG remap - exactly
 // like CheckExitCombination(), so this can never be the thing that locks a
 // player out. Held state only, no ButtonsDown(), so the extra ScanPads()
 // cannot steal an edge from the Maple path.
+void SS_PollConnections(void);
+static u32 SS_ToClassicButtons(int port);
+
 extern "C" void ExitCombo_HostPoll(void)
 {
     // FRAME_PROF: same bucket as maple_DoDma. This one is driven off the
@@ -424,19 +432,32 @@ extern "C" void ExitCombo_HostPoll(void)
             classicButtons |= held & 0xFFFF0000;
     }
 
-    // Wii U GamePad (vWii): MINUS+PLUS, or the GamePad power button.
+    // Wii U GamePad (vWii): treat it like a Classic Controller so MINUS+PLUS
+    // opens the menu and its D-Pad/A/B navigate it. The power button is still
+    // an explicit shutdown request: leave immediately, no menu.
     if (WiiDRC_Inited())
     {
         WiiDRC_ScanPads();
-        u32 drc = WiiDRC_ButtonsHeld();
-        if (((drc & WIIDRC_BUTTON_MINUS) && (drc & WIIDRC_BUTTON_PLUS)) ||
-            WiiDRC_ShutdownRequested())
-        {
+        if (WiiDRC_ShutdownRequested())
             WiiExitToLoader();
-        }
+
+        const u32 drc = WiiDRC_ButtonsHeld();
+        if (drc & WIIDRC_BUTTON_MINUS) classicButtons |= WPAD_CLASSIC_BUTTON_MINUS;
+        if (drc & WIIDRC_BUTTON_PLUS)  classicButtons |= WPAD_CLASSIC_BUTTON_PLUS;
+        if (drc & WIIDRC_BUTTON_UP)    classicButtons |= WPAD_CLASSIC_BUTTON_UP;
+        if (drc & WIIDRC_BUTTON_DOWN)  classicButtons |= WPAD_CLASSIC_BUTTON_DOWN;
+        if (drc & WIIDRC_BUTTON_A)     classicButtons |= WPAD_CLASSIC_BUTTON_A;
+        if (drc & WIIDRC_BUTTON_B)     classicButtons |= WPAD_CLASSIC_BUTTON_B;
     }
 
+    // Sixaxis/DS3 pads use the same classic-button convention, so let them
+    // navigate the overlay too.
+    SS_PollConnections();
+    for (int port = 0; port < MAX_CONTROLLERS; port++)
+        classicButtons |= SS_ToClassicButtons(port);
+
     CheckExitCombination(wiiButtons, gcButtons, classicButtons);
+    InGameMenu_Update(wiiButtons, gcButtons, classicButtons);
 
     FP_ACC(pad, _fp_pad0);
     FP_BUMP(n_pad);
@@ -717,6 +738,7 @@ void UpdateInputState(u32 port)
         if (drc & WIIDRC_BUTTON_B)     classicButtons |= WPAD_CLASSIC_BUTTON_B;
         if (drc & WIIDRC_BUTTON_X)     classicButtons |= WPAD_CLASSIC_BUTTON_X;
         if (drc & WIIDRC_BUTTON_Y)     classicButtons |= WPAD_CLASSIC_BUTTON_Y;
+        if (drc & WIIDRC_BUTTON_MINUS) classicButtons |= WPAD_CLASSIC_BUTTON_MINUS;
         if (drc & WIIDRC_BUTTON_PLUS)  classicButtons |= WPAD_CLASSIC_BUTTON_PLUS; // Start
         if (drc & WIIDRC_BUTTON_UP)    classicButtons |= WPAD_CLASSIC_BUTTON_UP;
         if (drc & WIIDRC_BUTTON_DOWN)  classicButtons |= WPAD_CLASSIC_BUTTON_DOWN;
@@ -736,13 +758,11 @@ void UpdateInputState(u32 port)
             expStickY = ((s32)WiiDRC_lStickY() * 7) / 4;
         }
 
-        // Exit combo: MINUS+PLUS (same as Wiimote); GamePad power button
-        // (shutdown request from IOS) also exits.
-        if (((drc & WIIDRC_BUTTON_MINUS) && (drc & WIIDRC_BUTTON_PLUS)) ||
-            WiiDRC_ShutdownRequested())
-        {
+        // Exit combo: MINUS+PLUS (same as Wiimote) now opens the overlay.
+        // CheckExitCombination() below sees the classic bits. The GamePad
+        // power button is a real shutdown request: leave immediately.
+        if (WiiDRC_ShutdownRequested())
             WiiExitToLoader();
-        }
     }
 
     // Sixaxis/DualShock3 (USB) — unlike the GamePad above, each connected
@@ -802,7 +822,7 @@ void UpdateInputState(u32 port)
     if (specialLayout == SPECIAL_LAYOUT_USER_CFG && user_controls_loaded())
     {
         if (UserControls_CheckExitCombo(wiiButtons, gcButtons, nunchuckButtons, classicButtons))
-            WiiExitToLoader();
+            InGameMenu_RequestOpen();
 
         UserControls_Update(wiiButtons, gcButtons, nunchuckButtons, classicButtons,
                              stickX, stickY, subStickX, subStickY, expStickX, expStickY,

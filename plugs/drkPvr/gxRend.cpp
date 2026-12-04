@@ -1495,6 +1495,7 @@ int frame_counter;
 #include <stdlib.h> // qsort, for TRANS_SORT()
 #include "regs.h"
 #include "wii/wii_audio.h"
+#include "wii/wii_ingame_menu.h" // in-game overlay menu state
 #include <stdio.h> // needed for log
 #include "frame_prof.h" // FRAME_PROF per-frame tail profiler
 
@@ -1703,6 +1704,15 @@ static u8 GetXfbFontRow(char character, int row)
       return glyph[row];
     }
 
+    case '>':
+    {
+      static const u8 glyph[7] =
+      {
+        0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08
+      };
+      return glyph[row];
+    }
+
     default:
       return 0x00;
   }
@@ -1739,6 +1749,36 @@ static void DrawXfbPixelPair(
     return;
 
   pixels[((u32)y * words_per_row) + word_x] = color;
+}
+
+
+// Fills a rectangle with one packed YUY2 pixel-pair colour. The menu panel is
+// small, so the per-pair call is plenty fast.
+static void DrawXfbFillRect(
+  void *xfb,
+  int x,
+  int y,
+  int width,
+  int height,
+  u32 color)
+{
+  if (xfb == NULL || rmode == NULL || width <= 0 || height <= 0)
+    return;
+
+  u32 *pixels = (u32 *)xfb;
+  const u32 framebuffer_width = rmode->fbWidth;
+  const u32 framebuffer_height = rmode->xfbHeight;
+  const int x0 = x & ~1;
+
+  for (int row = y; row < y + height; row++)
+    for (int column = x0; column < x + width; column += 2)
+      DrawXfbPixelPair(
+        pixels,
+        framebuffer_width,
+        framebuffer_height,
+        column,
+        row,
+        color);
 }
 
 
@@ -1875,6 +1915,107 @@ static void DrawXfbFpsText(void *xfb)
     fps_text);
 }
 
+
+// Width of a string in the 5x7 software font, excluding the trailing shadow.
+static int XfbTextWidth(const char *text)
+{
+  int length = 0;
+
+  while (text[length] != '\0')
+    length++;
+
+  return (length > 0) ? (length * 12 - 2) : 0;
+}
+
+
+// Draws the in-game overlay menu (CONTINUE / EXIT) over the framebuffer.
+// Same software XFB path as the FPS text: the game is still running behind it.
+static void DrawXfbIngameMenu(void *xfb)
+{
+  if (xfb == NULL || rmode == NULL)
+    return;
+
+  if (!InGameMenu_IsOpen())
+    return;
+
+  const int framebuffer_width  = (int)rmode->fbWidth;
+  const int framebuffer_height = (int)rmode->xfbHeight;
+  const int panel_width  = 300;
+  const int panel_height = 156;
+
+  int panel_x = ((framebuffer_width - panel_width) / 2) & ~1;
+  int panel_y = (framebuffer_height - panel_height) / 2;
+
+  if (panel_x < 0)
+    panel_x = 0;
+  if (panel_y < 0)
+    panel_y = 0;
+
+  // Packed YUY2 pairs, same convention as DrawXfbString(): neutral chroma,
+  // only the luma byte changes.
+  const u32 border_color = 0xC080C080; // light grey
+  const u32 panel_color  = 0x10801080; // black
+  const u32 bar_color    = 0x60806080; // dark grey selection bar
+
+  DrawXfbFillRect(xfb, panel_x, panel_y, panel_width, panel_height, border_color);
+  DrawXfbFillRect(xfb, panel_x + 2, panel_y + 2, panel_width - 4, panel_height - 4, panel_color);
+
+  const char *title = "GAME MENU";
+  DrawXfbString(
+    xfb,
+    panel_x + (panel_width - XfbTextWidth(title)) / 2,
+    panel_y + 14,
+    title);
+
+  const int row_continue = panel_y + 52;
+  const int row_exit     = panel_y + 82;
+  const bool exit_selected = (InGameMenu_GetSelection() == INGAME_MENU_EXIT);
+
+  DrawXfbFillRect(
+    xfb,
+    panel_x + 20,
+    (exit_selected ? row_exit : row_continue) - 4,
+    panel_width - 40,
+    22,
+    bar_color);
+
+  const char *continue_text = "CONTINUE";
+  const char *exit_text     = "EXIT";
+
+  DrawXfbString(
+    xfb,
+    panel_x + (panel_width - XfbTextWidth(continue_text)) / 2,
+    row_continue,
+    continue_text);
+
+  DrawXfbString(
+    xfb,
+    panel_x + (panel_width - XfbTextWidth(exit_text)) / 2,
+    row_exit,
+    exit_text);
+
+  DrawXfbString(
+    xfb,
+    panel_x + 22,
+    exit_selected ? row_exit : row_continue,
+    ">");
+
+  const char *hint = "A SELECT  B BACK";
+  DrawXfbString(
+    xfb,
+    panel_x + (panel_width - XfbTextWidth(hint)) / 2,
+    panel_y + panel_height - 28,
+    hint);
+}
+
+
+// Every present path that used to draw only the FPS text calls this instead.
+static void DrawXfbStatusOverlays(void *xfb)
+{
+  DrawXfbFpsText(xfb);
+  DrawXfbIngameMenu(xfb);
+}
+
 // ── ASYNC_RENDER() state ─────────────────────────────────────────────────────
 // s_gx_pending is true while a queued 3D frame (GX_SetDrawDone after its
 // GX_CopyDisp) has not been waited on / presented yet. gx_sync_pending() must
@@ -1925,7 +2066,7 @@ static void gx_sync_pending()
     return;
   fp_GX_WaitDrawDone(); // GPU finished the queued frame's draws + display copy
 
-  DrawXfbFpsText(frameBuffer[s_gx_pending_fb]);
+  DrawXfbStatusOverlays(frameBuffer[s_gx_pending_fb]);
 
   VIDEO_SetNextFramebuffer(frameBuffer[s_gx_pending_fb]);
   VIDEO_Flush();
@@ -1968,7 +2109,7 @@ static void gx_present_if_done()
     vf_flip_now(); // VBL_FLIP_FIX(), non-async: the vblank is the flip point
   if (s_gx_pending && s_gx_done_irq)
   {
-    DrawXfbFpsText(frameBuffer[s_gx_pending_fb]);
+    DrawXfbStatusOverlays(frameBuffer[s_gx_pending_fb]);
 
     VIDEO_SetNextFramebuffer(frameBuffer[s_gx_pending_fb]);
     VIDEO_Flush();
@@ -8019,7 +8160,7 @@ static void split_compose_present()
   else
   {
     fp_GX_DrawDone(); // wait for the copy before the CPU draws the FPS text
-    DrawXfbFpsText(frameBuffer[fb]);
+    DrawXfbStatusOverlays(frameBuffer[fb]);
     if (vflip)
       s_vf_pending = true;   // VBlank() flips it
     else
@@ -11886,7 +12027,7 @@ void DoRender()
     // completely finished writing the XFB before the CPU draws the FPS text.
     fp_GX_DrawDone();
 
-    DrawXfbFpsText(frameBuffer[fb]);
+    DrawXfbStatusOverlays(frameBuffer[fb]);
 
     if (vflip)
       s_vf_pending = true;   // VBlank() flips it and swaps fb
@@ -12074,6 +12215,15 @@ void PresentFramebuffer()
 
   fp_GX_DrawDone();
   GX_CopyDisp(frameBuffer[fb], GX_TRUE);
+
+  // Overlay menu: CPU text painted into the XFB, so wait for the display copy
+  // before touching it. Only pay this extra sync while the menu is up.
+  if (InGameMenu_IsOpen())
+  {
+    fp_GX_DrawDone();
+    DrawXfbIngameMenu(frameBuffer[fb]);
+  }
+
   VIDEO_SetNextFramebuffer(frameBuffer[fb]);
   VIDEO_Flush();
   wii_audio_frame();
@@ -14348,6 +14498,15 @@ static void StartRender_inner()
         gx_sync_pending(); // ASYNC_RENDER(): apply the queued frame's flip first
         fp_GX_DrawDone();
         GX_CopyDisp(frameBuffer[fb], GX_TRUE);
+
+        // Overlay menu: wait for the display copy before painting CPU text
+        // into the XFB. Only while the menu is actually up.
+        if (InGameMenu_IsOpen())
+        {
+          fp_GX_DrawDone();
+          DrawXfbIngameMenu(frameBuffer[fb]);
+        }
+
         VIDEO_SetNextFramebuffer(frameBuffer[fb]);
         VIDEO_Flush();
         wii_audio_frame();
