@@ -228,7 +228,7 @@ Please check the compatiblity Wiki : https://wiibrew.org/wiki/NullDC4Wii/Compati
 
 ### Does it work on Wii U ?
 
-Yes, we have a Wii U fowarder that also use the speed boot of the Wii U (overclock). A native port for Wii U is currently in testing and looks promising.
+Yes, we have a Wii U fowarder that also use the speed boot of the Wii U (overclock). A native port for Wii U can be found here : https://github.com/nulldc4wiiu/nulldc_wiiu
 
 ### Does it support Atomiswave ?
 
@@ -267,7 +267,7 @@ Also, it's suggested we build a custom Dolphin-Emulator with some tools to help 
 
 ### Is 100% speed of the emulator achievable on Wii U?
 
-Probably ! Wii U has the additional CPU power we need ! Test the overlocked fowarder ! There is also a promising port for Wii U in the work, and that one use the 3 cores of the CPU !
+Probably ! Wii U has the additional CPU power we need ! Test the overlocked fowarder !
 
 ### Can it read Original games (GD-Rom) ?
 
@@ -283,7 +283,7 @@ USB disk is currently implemented but I'm having trouble recently. Try alpha 0.6
 
 ### Will WinCE games be implemented ?
 
-That an additionnal ressources in CPU and we are limited. That may would make sense for a WiiU Port.
+That an additionnal ressources in CPU and we are limited.
 
 We are currently testing a branch with some implementation but it doesn't seem to work.
 
