@@ -5,6 +5,27 @@
 #include "dc/mem/_vmem.h"
 #include "plugins/plugin_manager.h"
 #include "dc/asic/asic.h"
+#include "dc/mem/sb.h"          // SB_LMMODE0/1, the 0x11/0x13 window bus select
+
+// SQ_VRAM_INTERLEAVE (wii/main.cpp): A/B switch for the 063ba06 direct-VRAM
+// write change. Cached once per boot in pvr_Init()/pvr_Reset() because
+// TAWriteSQ() runs about once per Dreamcast vertex -- calling into main.cpp on
+// every store-queue write would undo the per-vertex optimisation here.
+// The register itself (SB_LMMODE*) is read live: games change it per upload.
+extern "C" int get_sq_vram_interleave_preset();
+
+static bool s_sq_vram_interleave = false;   // legacy linear layout until init
+
+// The 0x11xxxxxx window's VRAM bus is selected by SB_LMMODE0, the 0x13xxxxxx
+// window's by SB_LMMODE1 (address bit 25 picks which). Same rule Flycast uses:
+//   0 = 64-bit linear layout   (what CPU stores to the 0x04000000 window make)
+//   1 = 32-bit bank-interleaved (what CPU stores to the 0x05000000 window make)
+// 063ba06 interleaved every direct-VRAM write unconditionally, which scrambled
+// any game that leaves the register at 0 -- Hyper Street Fighter 2 did.
+static INLINE bool vram_bus_is_32bit(u32 address)
+{
+    return ((address & 0x02000000u) ? SB_LMMODE1 : SB_LMMODE0) == 1;
+}
 
 //==============================================================================
 // PowerVR Interface Implementation
@@ -429,11 +450,15 @@ void FASTCALL TAWrite(u32 address, u32* data, u32 count)
         // YUV converter (8-16MB range)
         YUV_data(data, count);
     } else {
-        // Direct VRAM write (16MB+ range). Same interleave bug/fix as
-        // TAWriteSQ below: the 64-bit VRAM area is bank-interleaved, so write
-        // through pvr_write_area1_32 (vramlock_ConvOffset32toOffset64) to match
-        // the renderer's read layout, not a linear memcpy.
-        //   OLD (linear, wrong): memcpy(&vram.data[address & VRAM_MASK], data, count*32);
+        // Direct VRAM write (16MB+ range). Honour the bus the window selects:
+        // SQ_VRAM_INTERLEAVE on = SB_LMMODE0/1 decide (bus 1 interleaves 32->64
+        // through pvr_write_area1_32); on a bus-0 window, and always when the
+        // preset is off (legacy / the dae2e2b HSF2 baseline), the bytes go
+        // straight into the 64-bit layout that has no interleave.
+        if (!s_sq_vram_interleave || !vram_bus_is_32bit(address)) {
+            memcpy(&vram.data[address & VRAM_MASK], data, count * 32);
+            return;
+        }
         u32 off    = address & VRAM_MASK;
         u32 words  = count * 8;                   // 8 u32 per 32-byte block
         for (u32 i = 0; i < words; i++, off += 4)
@@ -463,19 +488,17 @@ static void __attribute__((noinline)) TAWriteSQ_slow(u32 address, u32* data)
         return;
     }
 
-    // Direct VRAM write (0x11xxxxxx texture region, via store queue).
-    //
-    // BUG FIX (Rez / WinCE texture-upload-via-SQ): the old code wrote the
-    // 32 bytes LINEARLY into vram.data. But the PVR VRAM 64-bit area is
-    // bank-interleaved: the renderer reads textures through
-    // fast_ConvOffset32toOffset64 (gxRend.cpp) and every other VRAM write
-    // path (pvr_write_area1_32, the ch2-DMA texture path) applies
-    // vramlock_ConvOffset32toOffset64. Writing linearly here put SQ-
-    // uploaded textures in a layout the renderer never reads back the same
-    // way — scrambled. PSP's TAWriteSQ writes via pvr_write_area1_32 (its
-    // pvr_map32), i.e. interleaved; match that. Shared by interpreter AND
-    // recompiler, so it explains a failure that reproduces on both cores.
-    //   OLD (linear, wrong): memcpy(&vram.data[address & VRAM_MASK], data, 32);
+    // Direct VRAM write (0x11/0x13 texture windows, via store queue).
+    // SQ_VRAM_INTERLEAVE on: the window's SB_LMMODE0/1 bus select decides, so
+    // bus 1 interleaves 32->64 through pvr_write_area1_32 and bus 0 stays
+    // linear. Off (legacy fallback): always 32 bytes linear.
+    // The capped [SQ] LMMODE diagnostic that confirmed this split (HSF2 on
+    // bus 0, Rez on bus 1, Wii 2026-12-04) has been removed; re-add it here if
+    // the bus select ever needs re-checking.
+    if (!s_sq_vram_interleave || !vram_bus_is_32bit(address)) {
+        memcpy(&vram.data[address & VRAM_MASK], data, 32);
+        return;
+    }
     u32 off = address & VRAM_MASK;          // 32-bit VRAM offset
     for (int i = 0; i < 8; i++, off += 4)   // 8 * 4 = 32 bytes
         pvr_write_area1_32(off, data[i]);   // applies the 32->64 interleave
@@ -505,6 +528,11 @@ void FASTCALL TAWriteSQ(u32 address, u32* data)
 
 void pvr_Init()
 {
+    // Cached once per boot: TAWriteSQ() is called once per vertex, so it must
+    // not call the getter on every store-queue write. SB_LMMODE0/1 themselves
+    // are read live in TAWriteSQ_slow(), since games change them per upload.
+    s_sq_vram_interleave = get_sq_vram_interleave_preset() != 0;
+
     // Reserved for future initialization
 }
 
@@ -515,6 +543,10 @@ void pvr_Term()
 
 void pvr_Reset(bool Manual)
 {
+    // Refresh on every DC reset too: a menu change then takes effect on a
+    // soft reset without needing a full re-init.
+    s_sq_vram_interleave = get_sq_vram_interleave_preset() != 0;
+
     // Clear VRAM on automatic reset only
     if (!Manual) {
         vram.Zero();

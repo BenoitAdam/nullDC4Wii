@@ -861,6 +861,20 @@
                                 of the Medium/Slow/VerySlow timeslice cascade.
                                 Leading suspect for the cross-game post-logo
                                 stall (Rez). Default off. EXPERIMENTAL — A/B.
+        gdrom_071_status=on <- on/off, SPI 0x71 drive status (from 063ba06).
+                                on (default): after an SPI 0x71 reply set the
+                                status the way PSP does (GdRom/CdRom_XA ->
+                                PAUSE, otherwise STANDBY); Rez's disc streamer
+                                needs it. off: leave it stale (legacy fallback).
+        sq_vram_interleave=on <- on/off, TAWrite/TAWriteSQ direct-VRAM writes
+                                (from 063ba06). on (default): honour the
+                                window's bus select (SB_LMMODE0 for 0x11,
+                                SB_LMMODE1 for 0x13) -- bus 1 interleaves 32->64
+                                through pvr_write_area1_32, bus 0 stays linear,
+                                as Flycast does. off: always linear, the legacy
+                                fallback. 063ba06 interleaved unconditionally,
+                                which broke HSF2; this is the corrected version
+                                (Wii-confirmed on HSF2 + Rez).
         vertex_color=on <- on/off, real PVR Intensity (Gouraud) shading: each
                                 vertex's scalar intensity is multiplied by the
                                 polygon's FaceColor (see gxRend.cpp
@@ -1545,6 +1559,8 @@ extern int g_flash_save_preset;
 extern int g_inf_vtx_preset;
 extern int g_far_clamp_preset;
 extern int g_sched_preset;
+extern int g_gdrom_071_status_preset;
+extern int g_sq_vram_interleave_preset;
 extern int g_tex_wrap_guard_preset;
 extern int g_tex_clamp_fix_preset;
 extern int g_tlut_fix_preset;
@@ -1727,6 +1743,8 @@ struct GamePreset
     int inf_vtx;
     int far_clamp;
     int sched;
+    int gdrom_071_status;
+    int sq_vram_interleave;
     int tex_wrap_guard;
     int tex_clamp_fix;
     int tlut_fix;
@@ -2341,6 +2359,8 @@ static void apply_kv(GamePreset* p, const char* key, const char* val)
     else if (key_eq(key, "inf_vtx"))        p->inf_vtx        = parse_bool(val);
     else if (key_eq(key, "far_clamp"))      p->far_clamp      = parse_bool(val);
     else if (key_eq(key, "sched"))          p->sched          = parse_bool(val);
+    else if (key_eq(key, "gdrom_071_status")) p->gdrom_071_status = parse_bool(val);
+    else if (key_eq(key, "sq_vram_interleave")) p->sq_vram_interleave = parse_bool(val);
     else if (key_eq(key, "tex_wrap_guard")) p->tex_wrap_guard = parse_bool(val);
     else if (key_eq(key, "tex_clamp_fix"))  p->tex_clamp_fix  = parse_bool(val);
     else if (key_eq(key, "tlut_fix"))       p->tlut_fix       = parse_bool(val);
@@ -2499,6 +2519,8 @@ static void preset_clear(GamePreset* cur)
     cur->inf_vtx = -1;
     cur->far_clamp = -1;
     cur->sched = -1;
+    cur->gdrom_071_status = -1;
+    cur->sq_vram_interleave = -1;
     cur->tex_wrap_guard = -1;
     cur->tex_clamp_fix  = -1;
     cur->tlut_fix       = -1;
@@ -2686,6 +2708,8 @@ static void preset_apply_fields(const GamePreset* p)
     if (p->inf_vtx        >= 0) { g_inf_vtx_preset        = p->inf_vtx;        printf("  inf_vtx        -> %d\n", p->inf_vtx);        }
     if (p->far_clamp      >= 0) { g_far_clamp_preset      = p->far_clamp;      printf("  far_clamp      -> %d\n", p->far_clamp);      }
     if (p->sched          >= 0) { g_sched_preset          = p->sched;          printf("  sched          -> %d\n", p->sched);          }
+    if (p->gdrom_071_status >= 0) { g_gdrom_071_status_preset = p->gdrom_071_status; printf("  gdrom_071_status -> %d\n", p->gdrom_071_status); }
+    if (p->sq_vram_interleave >= 0) { g_sq_vram_interleave_preset = p->sq_vram_interleave; printf("  sq_vram_interleave -> %d\n", p->sq_vram_interleave); }
     if (p->tex_wrap_guard >= 0) { g_tex_wrap_guard_preset = p->tex_wrap_guard; printf("  tex_wrap_guard -> %d\n", p->tex_wrap_guard); }
     if (p->tex_clamp_fix  >= 0) { g_tex_clamp_fix_preset  = p->tex_clamp_fix;  printf("  tex_clamp_fix  -> %d\n", p->tex_clamp_fix);  }
     if (p->tlut_fix       >= 0) { g_tlut_fix_preset       = p->tlut_fix;       printf("  tlut_fix       -> %d\n", p->tlut_fix);       }

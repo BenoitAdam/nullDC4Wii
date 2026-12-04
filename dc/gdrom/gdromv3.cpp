@@ -82,6 +82,7 @@ extern "C" int get_debug_loop();
 extern "C" int get_debug_gdrom();
 extern "C" int get_cdda_pause_fix_preset();   // wii/main.cpp, CDDA_PAUSE_FIX
 extern "C" int get_gdrom_stat_fix_preset();   // wii/main.cpp, GDROM_STAT_FIX
+extern "C" int get_gdrom_071_status_preset();// wii/main.cpp, GDROM_071_STATUS (bisect)
 extern "C" int get_gdrom_hang_fix_preset();   // wii/main.cpp, GDROM_HANG_FIX
 extern "C" int get_cdda_state_fix_preset();   // wii/main.cpp, CDDA_STATE_FIX
 
@@ -929,14 +930,16 @@ void gd_process_spi_cmd()
 
 			gd_spi_pio_end((u8*)&gd_data_0x71[0],gd_data_0x71_len);//uCount
 
-			// BUG FIX (Rez): PSP sets the drive status after the 0x71 reply; we
-			// didn't. 0x71 is a Sega vendor command Rez issues during its disc-
-			// streaming setup, then reads SecNumber.Status back to gate its
-			// loader state machine. Leaving the status stale stalls the streamer
-			// that feeds the async texture-request worker (request 5 never gets
-			// processed). Matches PSP: GdRom/CdRom_XA -> PAUSE, else STANDBY.
-			SecNumber.Status = ((gd_disk_type == GdRom) || (gd_disk_type == CdRom_XA))
-			                 ? GD_PAUSE : GD_STANDBY;
+			// GDROM_071_STATUS (experimental, default off): PSP sets the drive
+			// status after the 0x71 reply; we did not. 0x71 is a Sega vendor
+			// command Rez issues during its disc-streaming setup, then reads
+			// SecNumber.Status back to gate its loader state machine.
+			//   on  (063ba06 / PSP): GdRom/CdRom_XA -> PAUSE, else STANDBY.
+			//   off (legacy, and the Hyper Street Fighter 2 working baseline):
+			//       leave the status exactly as it was before this command.
+			if (get_gdrom_071_status_preset())
+				SecNumber.Status = ((gd_disk_type == GdRom) || (gd_disk_type == CdRom_XA))
+				                 ? GD_PAUSE : GD_STANDBY;
 		}
 		break;
 	case SPI_SET_MODE:

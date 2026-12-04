@@ -841,6 +841,23 @@ extern "C" {
 // Leading suspect for the cross-game post-logo stall (Rez). 0=off (legacy
 // cascade ordering, default), 1=on. EXPERIMENTAL — A/B against off.
 int g_sched_preset = 0;
+
+// 063ba06 SWITCHES (options page 9, EXPERIMENTAL STUFF & DEBUG).
+// 063ba06 carried two changes. The SQ/VRAM one regressed Hyper Street Fighter 2
+// because it interleaved every direct-VRAM write instead of honouring the
+// window's SB_LMMODE0/1 bus select; that is corrected now. Both are ON by
+// default (real-hardware/PSP behaviour) and stay switchable per game.
+//   0 = off: SPI 0x71 leaves SecNumber.Status stale (pre-063ba06 behaviour).
+//   1 = on:  after the 0x71 reply set PAUSE for GdRom/CdRom_XA, else STANDBY
+//            (PSP behaviour; Rez's disc streamer needs it).
+int g_gdrom_071_status_preset = 1;
+//   0 = off: TAWrite/TAWriteSQ direct-VRAM writes always stay linear (the
+//            pre-063ba06 behaviour, kept as a per-game fallback).
+//   1 = on:  honour SB_LMMODE0/1 -- the 0x11/0x13 windows interleave only when
+//            the game selected the 32-bit bus, linear when it selected the
+//            64-bit one, exactly as Flycast does. Wii-CONFIRMED 2026-12-04:
+//            Hyper Street Fighter 2 + Rez both correct with this on.
+int g_sq_vram_interleave_preset = 1;
 // 0 = off (legacy: the persistent texture arena resets to offset 0 whenever a
 // decode does not fit, including mid-frame, over textures the GP is still
 // sampling). 1 = on: drain the GP once before such a mid-frame reset. See
@@ -918,6 +935,8 @@ int g_strip_dedup_preset = 0;
 
 extern "C" {
   int get_sched_preset() { return g_sched_preset; }
+  int get_gdrom_071_status_preset() { return g_gdrom_071_status_preset; }
+  int get_sq_vram_interleave_preset() { return g_sq_vram_interleave_preset; }
   int get_tex_wrap_guard_preset() { return g_tex_wrap_guard_preset; }
   int get_strip_dedup_preset() { return g_strip_dedup_preset; }
   int get_tex_clamp_fix_preset() { return g_tex_clamp_fix_preset; }
@@ -3148,6 +3167,8 @@ void checkBiosFiles()
 #define OPT_MUTE_PCM16  52
 #define OPT_HUD_PASS    53
 #define OPT_SCHED       54
+#define OPT_GDROM_071_STATUS 158 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
+#define OPT_SQ_VRAM_INTERLEAVE 159 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_TEX_WRAP_GUARD 96 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_TEX_CLAMP_FIX 97  // Page 14 (FIXES)
 #define OPT_AICA_FAST   98    // Page 5 (AUDIO)
@@ -3421,6 +3442,8 @@ static const int OPT_PAGE9_ROWS[] = {
   OPT_MIPMAP,
   OPT_TEX_WRAP_GUARD,
   OPT_SCHED,
+  OPT_GDROM_071_STATUS,
+  OPT_SQ_VRAM_INTERLEAVE,
   OPT_TRANS_ZWRITE,
   OPT_HOKUTO_HACK,
   OPT_PUYO_HACK,
@@ -4700,6 +4723,24 @@ bool displayOptionsMenu()
     printf(" hw-order DMA/IRQ completions (exp)");
     printf("\n");
 
+    // --- Row: GDROM 0x71 drive status (063ba06 bisect, one switch at a time) ---
+    printf("%s GDROM 071 STAT : ", (selectedRow == OPT_GDROM_071_STATUS) ? MENU_CURSOR : MENU_NOCURSOR);
+    switch (g_gdrom_071_status_preset) {
+      case 0: printf("[< OFF (STALE)       >]"); break;
+      case 1: printf("[< ON (PSP STATUS)   >]"); break;
+    }
+    printf(" SPI 0x71 -> drive status");
+    printf("\n");
+
+    // --- Row: SQ/TA direct-VRAM interleave (the other 063ba06 change) ---
+    printf("%s SQ VRAM INTERLV : ", (selectedRow == OPT_SQ_VRAM_INTERLEAVE) ? MENU_CURSOR : MENU_NOCURSOR);
+    switch (g_sq_vram_interleave_preset) {
+      case 0: printf("[< OFF (LINEAR)      >]"); break;
+      case 1: printf("[< ON (LMMODE BUS)   >]"); break;
+    }
+    printf(" honour SB_LMMODE0/1");
+    printf("\n");
+
     // --- Row: Translucent-list depth write ---
     printf("%s TRANS ZWRITE   : ", (selectedRow == OPT_TRANS_ZWRITE) ? MENU_CURSOR : MENU_NOCURSOR);
     switch (g_trans_zwrite_preset) {
@@ -5322,6 +5363,8 @@ bool displayOptionsMenu()
         case OPT_HUD_PASS:       g_hud_pass_preset        = (g_hud_pass_preset        + 2) % 3; break;
         case OPT_SUBPASS_ZCLEAR: g_subpass_zclear_preset  = (g_subpass_zclear_preset  + 1) % 2; break;
         case OPT_SCHED:          g_sched_preset           = (g_sched_preset           + 1) % 2; break;
+        case OPT_GDROM_071_STATUS:    g_gdrom_071_status_preset    = (g_gdrom_071_status_preset    + 1) % 2; break;
+        case OPT_SQ_VRAM_INTERLEAVE:  g_sq_vram_interleave_preset  = (g_sq_vram_interleave_preset  + 1) % 2; break;
         case OPT_TEX_WRAP_GUARD: g_tex_wrap_guard_preset  = (g_tex_wrap_guard_preset  + 1) % 2; break;
         case OPT_TLUT_FIX:       g_tlut_fix_preset        = (g_tlut_fix_preset        + 1) % 2; break;
         case OPT_PAL_STRIDE_FIX: g_pal_stride_fix_preset  = (g_pal_stride_fix_preset  + 1) % 2; break;
@@ -5493,6 +5536,8 @@ bool displayOptionsMenu()
         case OPT_HUD_PASS:       g_hud_pass_preset        = (g_hud_pass_preset        + 1) % 3; break;
         case OPT_SUBPASS_ZCLEAR: g_subpass_zclear_preset  = (g_subpass_zclear_preset  + 1) % 2; break;
         case OPT_SCHED:          g_sched_preset           = (g_sched_preset           + 1) % 2; break;
+        case OPT_GDROM_071_STATUS:    g_gdrom_071_status_preset    = (g_gdrom_071_status_preset    + 1) % 2; break;
+        case OPT_SQ_VRAM_INTERLEAVE:  g_sq_vram_interleave_preset  = (g_sq_vram_interleave_preset  + 1) % 2; break;
         case OPT_TEX_WRAP_GUARD: g_tex_wrap_guard_preset  = (g_tex_wrap_guard_preset  + 1) % 2; break;
         case OPT_TLUT_FIX:       g_tlut_fix_preset        = (g_tlut_fix_preset        + 1) % 2; break;
         case OPT_PAL_STRIDE_FIX: g_pal_stride_fix_preset  = (g_pal_stride_fix_preset  + 1) % 2; break;
@@ -6454,6 +6499,8 @@ int main(int argc, wchar *argv[])
     printf("JIT Fipr DP    : %s\n", g_jit_fipr_preset ? "ON (DOUBLE SUM)" : "OFF (SINGLE)");
     printf("JIT Div32 Fix  : %s\n", g_div32_fix_preset ? "ON (64/32 EXACT)" : "OFF (32/32)");
     printf("Sched (order)  : %s\n", g_sched_preset ? "ON (DEADLINE)" : "OFF (CASCADE)");
+    printf("GDROM 071 stat : %s\n", g_gdrom_071_status_preset ? "ON (PSP)" : "OFF (STALE)");
+    printf("SQ VRAM interlv: %s\n", g_sq_vram_interleave_preset ? "ON (LMMODE BUS)" : "OFF (LINEAR)");
     printf("Tex wrap guard : %s\n", g_tex_wrap_guard_preset ? "ON (SAFE WRAP)" : "OFF (LEGACY)");
     printf("TLUT fix       : %s\n", g_tlut_fix_preset ? "ON (PER-RENDER COPY)" : "OFF (RING)");
     printf("Pal stride fix : %s\n", g_pal_stride_fix_preset ? "ON (PALETTE NOT STRIDE)" : "OFF (LEGACY)");
