@@ -1388,6 +1388,27 @@
                                 Unlike every field above, NOT sticky across
                                 game selections (see the comment in
                                 preset_apply_fields): default no.
+        boot_message="..."  <- free text shown to the player right after the
+                                options menu, just before the controls/launch
+                                screen (main.cpp displayBootMessage()). Use it
+                                for a game's known problems / which options to
+                                try. Example value (all on ONE cfg line, the
+                                quotes are optional):
+                                "Depth issue in-game, try DEPTH in the option menu"
+                                A continues to
+                                the controls menu and launch, B goes back to
+                                the options menu so the settings can be
+                                changed. Quotes around the value are optional
+                                and stripped. No menu row (a menu cannot ask
+                                for free text) — like wince, cfg-only and NOT
+                                sticky across game selections: the message is
+                                cleared on every launch. [default] may still
+                                set one as a global note; a per-game
+                                boot_message replaces it. Word-wrapped on
+                                screen at ~70 columns, keep it under
+                                BOOT_MESSAGE_MAX (192) characters, and avoid
+                                ';' and '#' (both start a cfg comment on that
+                                line).
 
     [default] is a special section, not matched against the filename: its
     fields are applied first, on every launch, before the per-game match
@@ -1675,6 +1696,8 @@ struct GamePreset
     int puyo_hack;
     int exit_fix;
     int wince;
+    int boot_message_set;               // 0 = key absent, 1 = boot_message given
+    char boot_message[BOOT_MESSAGE_MAX];
     int isp_depth_func;
     int isp_cull;
     int subpass_zclear;
@@ -1773,6 +1796,12 @@ static char s_cfg_path[256] = "";
 // Exported so main.cpp can display the matched preset name in the options menu
 char g_matched_preset_name[MAX_KEYWORD_LEN] = "";
 
+// Exported so main.cpp's displayBootMessage() can show the matched section's
+// free-text note. Cleared at the start of every apply pass so a message from
+// the previous game can never carry over; [default] runs first, so a per-game
+// boot_message simply replaces a [default] one.
+char g_boot_message[BOOT_MESSAGE_MAX] = "";
+
 // True when the section that matched used <angle> brackets (the Wii U gate),
 // so main.cpp shows <name> rather than [name].
 bool g_matched_preset_is_wiiu = false;
@@ -1828,6 +1857,25 @@ static void strip_inline_comment(char* s)
             break;
         }
     }
+}
+
+// boot_message is the only STRING field. Store the text as written, minus one
+// optional pair of surrounding quotes. strip_inline_comment() has already cut
+// it at the first ';' or '#' and the caller trims it, so no further escaping is
+// needed (documented: a message cannot contain those two characters).
+static void parse_boot_message(GamePreset* p, const char* v)
+{
+    size_t len = strlen(v);
+    if (len >= 2 && ((v[0] == '"'  && v[len - 1] == '"') ||
+                     (v[0] == '\'' && v[len - 1] == '\'')))
+    {
+        v++;
+        len -= 2;
+    }
+    if (len >= BOOT_MESSAGE_MAX) len = BOOT_MESSAGE_MAX - 1;
+    memcpy(p->boot_message, v, len);
+    p->boot_message[len] = '\0';
+    p->boot_message_set = 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -2287,6 +2335,7 @@ static void apply_kv(GamePreset* p, const char* key, const char* val)
     else if (key_eq(key, "puyo_hack"))      p->puyo_hack      = parse_bool(val);
     else if (key_eq(key, "exit_fix"))       p->exit_fix       = atoi(val);
     else if (key_eq(key, "wince"))          p->wince          = parse_bool(val);
+    else if (key_eq(key, "boot_message"))   parse_boot_message(p, val);
     else if (key_eq(key, "isp_depth_func")) p->isp_depth_func = atoi(val);
     else if (key_eq(key, "isp_cull"))       p->isp_cull       = atoi(val);
     else if (key_eq(key, "subpass_zclear")) p->subpass_zclear = parse_bool(val);
@@ -2451,6 +2500,8 @@ static void preset_clear(GamePreset* cur)
     cur->puyo_hack = -1;
     cur->exit_fix = -1;
     cur->wince = -1;
+    cur->boot_message_set = 0;
+    cur->boot_message[0] = '\0';
     cur->isp_depth_func = -1;
     cur->isp_cull = -1;
     cur->subpass_zclear = -1;
@@ -2639,6 +2690,16 @@ static void preset_apply_fields(const GamePreset* p)
     // just-selected game.
     g_wince_preset = (p->wince > 0) ? 1 : 0;
     if (p->wince >= 0) printf("  wince          -> %d\n", p->wince);
+    // boot_message, unlike wince, is only overwritten when this pass actually
+    // sets one: [default] runs first, so a global note survives a per-game
+    // section that does not mention the key. game_presets_apply() clears it
+    // before [default] so a previous game's note cannot leak.
+    if (p->boot_message_set)
+    {
+        strncpy(g_boot_message, p->boot_message, BOOT_MESSAGE_MAX - 1);
+        g_boot_message[BOOT_MESSAGE_MAX - 1] = '\0';
+        printf("  boot_message   -> \"%s\"\n", g_boot_message);
+    }
     if (p->isp_depth_func >= 0) { g_isp_depth_func_preset = p->isp_depth_func; printf("  isp_depth_func -> %d\n", p->isp_depth_func); }
     if (p->isp_cull       >= 0) { g_isp_cull_preset      = p->isp_cull;        printf("  isp_cull       -> %d\n", p->isp_cull);       }
     if (p->subpass_zclear >= 0) { g_subpass_zclear_preset = p->subpass_zclear; printf("  subpass_zclear -> %d\n", p->subpass_zclear); }
@@ -2937,6 +2998,7 @@ void game_presets_apply(const char* filepath)
 {
     g_matched_preset_name[0] = '\0';   // clear previous match
     g_matched_preset_is_wiiu = false;
+    g_boot_message[0] = '\0';          // no stale note from the previous game
 
     if (!s_cfg_path[0])
         return;
@@ -2981,6 +3043,7 @@ void game_presets_apply_named(const char* filepath, const char* preset)
 
     g_matched_preset_name[0] = '\0';
     g_matched_preset_is_wiiu = false;
+    g_boot_message[0] = '\0';          // no stale note from the previous game
 
     if (!s_cfg_path[0])
         return;

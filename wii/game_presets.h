@@ -13,6 +13,15 @@ extern "C" {
 #endif
 
 /**
+ * boot_message="..." in game_presets.cfg: free text shown to the player right
+ * after the options menu, just before the controls/launch screen. A continues,
+ * B returns to the options menu. Empty when the matched section (or [default])
+ * did not set one. Not sticky across game selections.
+ */
+#define BOOT_MESSAGE_MAX 192
+extern char g_boot_message[BOOT_MESSAGE_MAX];
+
+/**
  * Remember the preset config file path and log how many sections it holds.
  * Nothing is parsed or stored in RAM — game_presets_apply() streams the
  * file back off the card/drive each launch.

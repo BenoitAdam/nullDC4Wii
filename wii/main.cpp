@@ -5601,6 +5601,107 @@ bool displayOptionsMenu()
 }
 
 // ============================================================================
+// BOOT MESSAGE
+// ============================================================================
+// boot_message="..." in the matched game_presets.cfg section (g_boot_message —
+// see game_presets.cpp): a free-text note for the player, shown right after the
+// options menu and before the controls/launch screen. A continues; B goes back
+// to the options menu so the player can act on the note (e.g. change the DEPTH
+// parameters it mentions). Same cfg-only, non-sticky design as wince.
+//
+// Word-wrap at 70 columns on top of the 4-space indent: libogc's console over
+// the 640 px XFB silently wraps past ~77, so long notes must be broken here to
+// keep the layout deliberate.
+static void printWrappedText(const char *text, int width)
+{
+  const char *p = text;
+  while (*p)
+  {
+    if (*p == '\n') { printf("\n"); p++; continue; }
+    while (*p == ' ' || *p == '\t') p++;
+    if (!*p) break;
+
+    const char *lineStart = p;
+    const char *lastSpace = NULL;
+    const char *end       = p;
+    int n = 0;
+
+    while (*end && *end != '\n' && n < width)
+    {
+      if (*end == ' ' || *end == '\t') lastSpace = end;
+      end++;
+      n++;
+    }
+
+    // Stopped mid-word: back up to the last space so words stay whole. A
+    // single word longer than the line is allowed to overflow.
+    if (*end && *end != '\n' && *end != ' ' && *end != '\t' && lastSpace)
+      end = lastSpace;
+
+    printf("    %.*s\n", (int)(end - lineStart), lineStart);
+    p = end;
+    while (*p == ' ' || *p == '\t') p++;
+  }
+}
+
+bool displayBootMessage()
+{
+  // Debounce: don't let the A press that confirmed the options menu bleed
+  // through as an instant "continue".
+  while ((WPAD_ButtonsHeld(0) & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A))
+         || (PAD_ButtonsHeld(0) & PAD_BUTTON_A)
+         || (DRC_ButtonsHeldWPAD() & WPAD_BUTTON_A)
+         || (SS_ButtonsHeldWPAD() & WPAD_BUTTON_A))
+  {
+    WPAD_ScanPads();
+    PAD_ScanPads();
+    if (WiiDRC_Inited())
+      WiiDRC_ScanPads();
+    SS_PollConnections();
+    VIDEO_WaitVSync();
+  }
+
+  while (true)
+  {
+    printf("\033[2J\033[H");
+
+    printf("    " MENU_TITLE("-- GAME NOTES --") "\n\n");
+    {
+      const char *gameName = strrchr(selectedFilePath, '/');
+      gameName = (gameName != NULL) ? gameName + 1 : selectedFilePath;
+      printf("    %.60s\n\n", gameName);
+    }
+    printWrappedText(g_boot_message, 70);
+    printf("\n");
+    printf("Press " MENU_BTN_A("A") " to continue, " MENU_BTN_B("B")
+           " to return.\n");
+
+    WPAD_ScanPads();
+    PAD_ScanPads();
+    u32 wmPressed = WPAD_ButtonsDown(0);
+    u32 pressed = wmPressed | CLASSIC_ToWPAD(wmPressed) | DRC_ButtonsDownWPAD() | SS_ButtonsDownWPAD();
+
+    // GameCube controller (Player 1) — same mapping convention as the other
+    // menus (see displayOptionsMenu).
+    u16 gcPressed = PAD_ButtonsDown(0);
+    if (gcPressed & PAD_BUTTON_A) pressed |= WPAD_BUTTON_A;
+    if (gcPressed & PAD_BUTTON_B) pressed |= WPAD_BUTTON_B;
+
+    if (pressed & WPAD_BUTTON_A)
+      return true;
+    else if (pressed & WPAD_BUTTON_B)
+      return false;
+
+    VIDEO_SetNextFramebuffer(xfb[fb]);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    fb ^= 1;
+    console_init(xfb[fb], 20, 20, rmode->fbWidth, rmode->xfbHeight,
+                 rmode->fbWidth * VI_DISPLAY_PIX_SZ);
+  }
+}
+
+// ============================================================================
 // WINCE WARNING
 // ============================================================================
 // Shown right after the options menu, only when the matched game_presets.cfg
@@ -6265,7 +6366,9 @@ int main(int argc, wchar *argv[])
       game_presets_apply_named(selectedFilePath, g_arg_preset);
       ctrl_sync_player_mode_from_count();
 
-      if (g_wince_preset && !displayWinCEWarning())
+      if (g_boot_message[0] && !displayBootMessage())
+        selectedFilePath[0] = '\0';
+      else if (g_wince_preset && !displayWinCEWarning())
         selectedFilePath[0] = '\0';
       else
         launchGame = fromArgs = true;
@@ -6296,14 +6399,18 @@ int main(int argc, wchar *argv[])
         // sees the recommended values and can still tweak them manually.
         game_presets_apply(selectedFilePath);
 
-        // Options -> (WinCE warning) -> Controls. B on the controls menu goes
-        // back to the options menu (on the page it was left on); B on the
-        // options menu or the WinCE warning goes back to the file list.
+        // Options -> (boot message) -> (WinCE warning) -> Controls. B on the
+        // controls menu goes back to the options menu (on the page it was left
+        // on), and so does B on the boot message so the player can act on it;
+        // B on the options menu or the WinCE warning goes back to the file list.
         g_options_resume_page = 0;
         bool backToFileList = false;
         while (true)
         {
           if (!displayOptionsMenu()) { backToFileList = true; break; }
+
+          if (g_boot_message[0] && !displayBootMessage())
+            continue;   // back to the options menu
 
           if (g_wince_preset && !displayWinCEWarning())
           { backToFileList = true; break; }
