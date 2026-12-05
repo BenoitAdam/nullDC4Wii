@@ -14,6 +14,7 @@
 
 #include "wii/wii_ingame_menu.h"
 #include "wii/wii_exit.h"
+#include <stdio.h>   // snprintf for the numeric CANVAS WIDTH value
 
 // Presets owned by wii/main.cpp. These have external C++ linkage there (the
 // boot options menu cycles them directly), so the overlay can write them too.
@@ -38,6 +39,11 @@ extern int g_fixed_depth_preset;
 extern int g_far_clamp_preset;
 extern int g_hud_pass_preset;
 
+extern int g_x_scaler_preset;
+extern int g_y_scaler_preset;
+extern int g_h_scaler_preset;
+extern int g_canvas_width_preset;
+
 // ── Value labels ────────────────────────────────────────────────────────────
 // The software XFB font only knows A-Z, 0-9, space and : . - / % ( ) = >, so
 // keep every label inside that alphabet (notably: no '+' — "very_fast+" is
@@ -51,8 +57,10 @@ static const char *const kFixedDepth[]  = { "DYNAMIC", "WIDE", "TIGHT" };
 static const char *const kDepthClip[]   = { "LEGACY", "MARGIN", "NOCLIP" };
 static const char *const kHudPass[]     = { "OFF", "OVERLAY", "PROTECT" };
 
-// One switchable preset. `names` maps the preset value directly to a label;
-// count == 0 is the texture-cache special case (its menu order is not 0..N-1).
+// One switchable preset. `names` maps the preset value directly to a label.
+// `count` is the number of named values, or one of two sentinels:
+//   0  = texture-cache: its menu order is not 0..N-1 (see kTexCacheOrder)
+//  -1  = numeric CANVAS WIDTH: stepped with its own 0/320..1280 cycle
 struct InGameOptionRow
 {
     const char *label;
@@ -97,38 +105,53 @@ static const InGameOptionRow kDepthRows[] =
     { "HUD PASS",      &g_hud_pass_preset,      3, kHudPass },
 };
 
-// ── View / top-level model ──────────────────────────────────────────────────
-#define IG_VIEW_TOP      0
-#define IG_VIEW_GENERAL  1
-#define IG_VIEW_GRAPHICS 2
-#define IG_VIEW_DEPTH    3
+// Page 4 (WIDTH/SCALE) framing controls. All are re-read while the video mode
+// is calculated (X_SCALER on the next SPG sync, the others per frame), so they
+// are live. CANVAS WIDTH is numeric: 0 = OFF (legacy 640), else 320..1280 in
+// steps of 16, matching the boot menu's cycle exactly.
+static const InGameOptionRow kWidthScaleRows[] =
+{
+    { "X SCALER",     &g_x_scaler_preset,     2, kOffOn },
+    { "Y SCALER",     &g_y_scaler_preset,     2, kOffOn },
+    { "H SCALER",     &g_h_scaler_preset,     2, kOffOn },
+    { "CANVAS WIDTH", &g_canvas_width_preset, -1, NULL },
+};
 
-#define IG_TOP_CONTINUE 0
-#define IG_TOP_GENERAL  1
-#define IG_TOP_GRAPHICS 2
-#define IG_TOP_DEPTH    3
-#define IG_TOP_EXIT     4
-#define IG_TOP_COUNT    5
+// ── View / top-level model ──────────────────────────────────────────────────
+#define IG_VIEW_TOP        0
+#define IG_VIEW_GENERAL    1
+#define IG_VIEW_GRAPHICS   2
+#define IG_VIEW_DEPTH      3
+#define IG_VIEW_WIDTHSCALE 4
+
+#define IG_TOP_CONTINUE   0
+#define IG_TOP_GENERAL    1
+#define IG_TOP_GRAPHICS   2
+#define IG_TOP_DEPTH      3
+#define IG_TOP_WIDTHSCALE 4
+#define IG_TOP_EXIT       5
+#define IG_TOP_COUNT      6
 
 static const char *const kTopLabels[IG_TOP_COUNT] =
 {
-    "CONTINUE", "GENERAL", "GRAPHICS", "DEPTH", "EXIT"
+    "CONTINUE", "GENERAL", "GRAPHICS", "DEPTH", "WIDTH/SCALE", "EXIT"
 };
 static const int kTopKinds[IG_TOP_COUNT] =
 {
     INGAME_MENU_ROW_ACTION,  INGAME_MENU_ROW_SUBMENU,
     INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_SUBMENU,
-    INGAME_MENU_ROW_ACTION
+    INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_ACTION
 };
 
 static const InGameOptionRow *view_rows(int view)
 {
     switch (view)
     {
-        case IG_VIEW_GENERAL:  return kGeneralRows;
-        case IG_VIEW_GRAPHICS: return kGraphicsRows;
-        case IG_VIEW_DEPTH:    return kDepthRows;
-        default:               return NULL;
+        case IG_VIEW_GENERAL:    return kGeneralRows;
+        case IG_VIEW_GRAPHICS:   return kGraphicsRows;
+        case IG_VIEW_DEPTH:      return kDepthRows;
+        case IG_VIEW_WIDTHSCALE: return kWidthScaleRows;
+        default:                 return NULL;
     }
 }
 
@@ -142,6 +165,8 @@ static int view_row_count(int view)
             return (int)(sizeof(kGraphicsRows) / sizeof(kGraphicsRows[0]));
         case IG_VIEW_DEPTH:
             return (int)(sizeof(kDepthRows) / sizeof(kDepthRows[0]));
+        case IG_VIEW_WIDTHSCALE:
+            return (int)(sizeof(kWidthScaleRows) / sizeof(kWidthScaleRows[0]));
         default:
             return IG_TOP_COUNT;
     }
@@ -175,7 +200,22 @@ static const char *tex_cache_label(int value)
 static const char *option_label(const InGameOptionRow *row)
 {
     if (row->names == NULL)
-        return tex_cache_label(*row->value);
+    {
+        if (row->count == 0)
+            return tex_cache_label(*row->value);
+
+        // CANVAS WIDTH: the forced 240p width, or the legacy 640 fallback.
+        // One row only, so a single static buffer is safe. Size leaves room
+        // for a full 32-bit %d (sign + 10 digits + NUL) so the compiler's
+        // -Wformat-truncation analysis is happy even though the value is
+        // always 320..1280 here.
+        static char canvas[16];
+        const int v = *row->value;
+        if (v <= 0)
+            return "OFF (640)";
+        snprintf(canvas, sizeof(canvas), "%d", v);
+        return canvas;
+    }
 
     const int v = *row->value;
     if (v < 0 || v >= row->count)
@@ -187,12 +227,34 @@ static void adjust_option(const InGameOptionRow *row, int dir)
 {
     if (row->names == NULL)
     {
-        int index = 0;
-        for (int k = 0; k < TEX_CACHE_ORDER_N; k++)
-            if (kTexCacheOrder[k] == *row->value) { index = k; break; }
+        if (row->count == 0)
+        {
+            int index = 0;
+            for (int k = 0; k < TEX_CACHE_ORDER_N; k++)
+                if (kTexCacheOrder[k] == *row->value) { index = k; break; }
 
-        index = (index + dir + TEX_CACHE_ORDER_N) % TEX_CACHE_ORDER_N;
-        *row->value = kTexCacheOrder[index];
+            index = (index + dir + TEX_CACHE_ORDER_N) % TEX_CACHE_ORDER_N;
+            *row->value = kTexCacheOrder[index];
+            return;
+        }
+
+        // CANVAS WIDTH: mirror the boot menu's asymmetric cycle. OFF sits
+        // between the ends, so it is not a plain modulo: stepping down from
+        // OFF lands on 1280, stepping up lands on 320.
+        int v = *row->value;
+        if (dir < 0)
+        {
+            if (v <= 0)        v = 1280;
+            else if (v <= 320) v = 0;
+            else               v -= 16;
+        }
+        else
+        {
+            if (v <= 0)         v = 320;
+            else if (v >= 1280) v = 0;
+            else                v += 16;
+        }
+        *row->value = v;
         return;
     }
 
@@ -364,10 +426,12 @@ void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld)
                 case IG_TOP_GENERAL:
                 case IG_TOP_GRAPHICS:
                 case IG_TOP_DEPTH:
+                case IG_TOP_WIDTHSCALE:
                     s_parent_sel = s_sel;
-                    s_view = (s_sel == IG_TOP_GENERAL)  ? IG_VIEW_GENERAL  :
-                             (s_sel == IG_TOP_GRAPHICS) ? IG_VIEW_GRAPHICS :
-                                                          IG_VIEW_DEPTH;
+                    if (s_sel == IG_TOP_GENERAL)       s_view = IG_VIEW_GENERAL;
+                    else if (s_sel == IG_TOP_GRAPHICS) s_view = IG_VIEW_GRAPHICS;
+                    else if (s_sel == IG_TOP_DEPTH)    s_view = IG_VIEW_DEPTH;
+                    else                               s_view = IG_VIEW_WIDTHSCALE;
                     s_sel = 0;
                     break;
 
@@ -434,10 +498,11 @@ const char *InGameMenu_Title(void)
 {
     switch (s_view)
     {
-        case IG_VIEW_GENERAL:  return "GENERAL";
-        case IG_VIEW_GRAPHICS: return "GRAPHICS";
-        case IG_VIEW_DEPTH:    return "DEPTH";
-        default:               return "GAME MENU";
+        case IG_VIEW_GENERAL:    return "GENERAL";
+        case IG_VIEW_GRAPHICS:   return "GRAPHICS";
+        case IG_VIEW_DEPTH:      return "DEPTH";
+        case IG_VIEW_WIDTHSCALE: return "WIDTH/SCALE";
+        default:                 return "GAME MENU";
     }
 }
 
