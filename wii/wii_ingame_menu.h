@@ -1,10 +1,16 @@
 // wii_ingame_menu.h
-// Small in-game overlay menu opened with the old exit combo.
+// In-game overlay menu opened with the old exit combo.
 //
 // The combo no longer leaves the emulator immediately: it opens an overlay
-// (drawn by the software XFB text renderer in drkPvr/gxRend.cpp) with
-// CONTINUE / EXIT. A second press on EXIT is what finally calls
+// (drawn by the software XFB text renderer in drkPvr/gxRend.cpp) with a
+// CONTINUE / submenu / EXIT list. A second press on EXIT is what finally calls
 // WiiExitToLoader(), so the ordered shutdown path in wii_exit.cpp is unchanged.
+//
+// The submenus hold a small, curated set of renderer presets that are safe to
+// change while the game is running (gxRend.cpp re-reads them every frame, or
+// every texture bind). They are the same g_*_preset globals the boot options
+// menu writes, so a change is picked up on the next frame and is never
+// persisted to the cfg.
 
 #ifndef WII_INGAME_MENU_H
 #define WII_INGAME_MENU_H
@@ -19,10 +25,19 @@ extern "C" {
 #define INGAME_MENU_CONTINUE 0
 #define INGAME_MENU_EXIT     1
 
+// Row classification for the renderer. An action row (CONTINUE / EXIT) has no
+// value, a submenu row shows a ">" arrow, an option row shows its value.
+#define INGAME_MENU_ROW_ACTION  0
+#define INGAME_MENU_ROW_SUBMENU 1
+#define INGAME_MENU_ROW_OPTION  2
+
 // Polls the menu with the already-merged raw held-button masks. This is the
 // only place menu navigation/open-combo edges are consumed. It must be called
 // once per displayed frame, including when the game has stopped polling Maple
 // (SPG.cpp drives it from the scanline counter).
+//
+// Up/Down moves the selection, Left/Right changes the highlighted value (in a
+// submenu), A selects / cycles forward, B backs out of a submenu or closes.
 void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld);
 
 // Fallback for controller backends that detect a (possibly user-remapped)
@@ -33,7 +48,7 @@ void InGameMenu_RequestOpen(void);
 
 // True only while the panel is actually drawn. Used by the renderer.
 int InGameMenu_IsOpen(void);
-int InGameMenu_GetSelection(void); // INGAME_MENU_CONTINUE or INGAME_MENU_EXIT
+int InGameMenu_GetSelection(void); // legacy top-level CONTINUE/EXIT
 
 // True while the pad must be held neutral: the menu is open, or it was just
 // closed on an A/B press that has not been released yet. Used by the Maple
@@ -45,6 +60,17 @@ int InGameMenu_SuppressInput(void);
 // that state so navigation/hold-off keeps working even when the guest has
 // stopped polling Maple.
 int InGameMenu_NeedsHostPoll(void);
+
+// Dynamic row view for the software XFB renderer. All strings are static and
+// must not be freed. GetRowValue() returns "" for an action row and ">" for a
+// submenu row; for an option row it returns the formatted value.
+int         InGameMenu_IsTopLevel(void);
+const char *InGameMenu_Title(void);
+int         InGameMenu_GetRowCount(void);
+int         InGameMenu_GetSelectedRow(void);
+int         InGameMenu_GetRowKind(int row);
+const char *InGameMenu_GetRowLabel(int row);
+const char *InGameMenu_GetRowValue(int row);
 
 #ifdef __cplusplus
 }

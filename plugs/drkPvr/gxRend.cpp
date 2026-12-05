@@ -1928,8 +1928,13 @@ static int XfbTextWidth(const char *text)
 }
 
 
-// Draws the in-game overlay menu (CONTINUE / EXIT) over the framebuffer.
-// Same software XFB path as the FPS text: the game is still running behind it.
+// Draws the in-game overlay menu over the framebuffer. Same software XFB path
+// as the FPS text: the game is still running behind it.
+//
+// The panel is data-driven from wii/wii_ingame_menu.h: the top level is
+// CONTINUE / GENERAL > / GRAPHICS > / DEPTH > / EXIT, and each submenu lists a
+// small set of frame-live renderer presets. Up/Down moves, Left/Right changes
+// the highlighted value, A selects, B backs out or closes.
 static void DrawXfbIngameMenu(void *xfb)
 {
   if (xfb == NULL || rmode == NULL)
@@ -1940,8 +1945,23 @@ static void DrawXfbIngameMenu(void *xfb)
 
   const int framebuffer_width  = (int)rmode->fbWidth;
   const int framebuffer_height = (int)rmode->xfbHeight;
-  const int panel_width  = 300;
-  const int panel_height = 156;
+
+  int row_count = InGameMenu_GetRowCount();
+  if (row_count < 1)
+    return;
+  if (row_count > 10) // never expected; keeps the panel on a 240p XFB
+    row_count = 10;
+
+  const int row_pitch = 18;
+  int panel_width = 420;
+  if (panel_width > framebuffer_width - 16)
+    panel_width = framebuffer_width - 16;
+  if (panel_width < 200)
+    panel_width = 200;
+
+  int panel_height = 40 + row_count * row_pitch + 28;
+  if (panel_height > framebuffer_height - 8)
+    panel_height = framebuffer_height - 8;
 
   int panel_x = ((framebuffer_width - panel_width) / 2) & ~1;
   int panel_y = (framebuffer_height - panel_height) / 2;
@@ -1960,51 +1980,57 @@ static void DrawXfbIngameMenu(void *xfb)
   DrawXfbFillRect(xfb, panel_x, panel_y, panel_width, panel_height, border_color);
   DrawXfbFillRect(xfb, panel_x + 2, panel_y + 2, panel_width - 4, panel_height - 4, panel_color);
 
-  const char *title = "GAME MENU";
+  const char *title = InGameMenu_Title();
   DrawXfbString(
     xfb,
     panel_x + (panel_width - XfbTextWidth(title)) / 2,
-    panel_y + 14,
+    panel_y + 10,
     title);
 
-  const int row_continue = panel_y + 52;
-  const int row_exit     = panel_y + 82;
-  const bool exit_selected = (InGameMenu_GetSelection() == INGAME_MENU_EXIT);
+  const int label_x = panel_x + 26;
+  const int row_x   = panel_x + 16;
+  const int row_w   = panel_width - 32;
+  const int value_right = panel_x + panel_width - 14;
+  const int rows_y = panel_y + 40;
+  const int selected = InGameMenu_GetSelectedRow();
 
-  DrawXfbFillRect(
-    xfb,
-    panel_x + 20,
-    (exit_selected ? row_exit : row_continue) - 4,
-    panel_width - 40,
-    22,
-    bar_color);
+  for (int i = 0; i < row_count; i++)
+  {
+    const int y = rows_y + i * row_pitch;
+    const int kind = InGameMenu_GetRowKind(i);
 
-  const char *continue_text = "CONTINUE";
-  const char *exit_text     = "EXIT";
+    if (i == selected)
+      DrawXfbFillRect(xfb, row_x, y - 2, row_w, row_pitch, bar_color);
 
-  DrawXfbString(
-    xfb,
-    panel_x + (panel_width - XfbTextWidth(continue_text)) / 2,
-    row_continue,
-    continue_text);
+    if (i == selected)
+      DrawXfbString(xfb, panel_x + 10, y, ">");
 
-  DrawXfbString(
-    xfb,
-    panel_x + (panel_width - XfbTextWidth(exit_text)) / 2,
-    row_exit,
-    exit_text);
+    const char *label = InGameMenu_GetRowLabel(i);
+    DrawXfbString(xfb, label_x, y, label);
 
-  DrawXfbString(
-    xfb,
-    panel_x + 22,
-    exit_selected ? row_exit : row_continue,
-    ">");
+    const char *value = InGameMenu_GetRowValue(i);
+    if (value != NULL && value[0] != '\0')
+    {
+      int value_x;
+      if (kind == INGAME_MENU_ROW_SUBMENU)
+        value_x = label_x + XfbTextWidth(label) + 12; // "GENERAL >" as one unit
+      else
+        value_x = value_right - XfbTextWidth(value);  // options: right column
 
-  const char *hint = "A SELECT  B BACK";
+      if (value_x < label_x)
+        value_x = label_x;
+
+      DrawXfbString(xfb, value_x, y, value);
+    }
+  }
+
+  const char *hint = InGameMenu_IsTopLevel()
+    ? "A SELECT  B BACK"
+    : "L/R CHANGE  B BACK";
   DrawXfbString(
     xfb,
     panel_x + (panel_width - XfbTextWidth(hint)) / 2,
-    panel_y + panel_height - 28,
+    panel_y + panel_height - 26,
     hint);
 }
 
