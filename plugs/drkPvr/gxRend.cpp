@@ -1932,8 +1932,9 @@ static int XfbTextWidth(const char *text)
 // as the FPS text: the game is still running behind it.
 //
 // The panel is data-driven from wii/wii_ingame_menu.h: the top level is
-// CONTINUE / GENERAL > / GRAPHICS > / DEPTH > / EXIT, and each submenu lists a
-// small set of frame-live renderer presets. Up/Down moves, Left/Right changes
+// CONTINUE / GENERAL > / GRAPHICS > / DEPTH > / WIDTH/SCALE > / AUDIO > / EXIT,
+// and each submenu lists a small set of frame-live renderer/audio presets
+// (AUDIO itself opens a nested AICA submenu). Up/Down moves, Left/Right changes
 // the highlighted value, A selects, B backs out or closes.
 static void DrawXfbIngameMenu(void *xfb)
 {
@@ -1949,19 +1950,36 @@ static void DrawXfbIngameMenu(void *xfb)
   int row_count = InGameMenu_GetRowCount();
   if (row_count < 1)
     return;
-  if (row_count > 10) // never expected; keeps the panel on a 240p XFB
-    row_count = 10;
+  if (row_count > 12) // safety; no menu page comes near this
+    row_count = 12;
 
-  const int row_pitch = 18;
+  // 5x7 font drawn at 2x is 14 px tall, so 18 px is the comfortable pitch.
+  // The AUDIO page (11 rows including its AICA submenu) would not fit a
+  // 240-line XFB at that pitch, so shrink the title/footer margins first,
+  // then the pitch, never below 16 px (2 px gap between rows).
+  int row_pitch = 18;
+  int header = 40;
+  int footer = 28;
+  const int max_height = framebuffer_height - 8;
+  while (header + row_count * row_pitch + footer > max_height && row_pitch > 16)
+    row_pitch--;
+  if (header + row_count * row_pitch + footer > max_height)
+  {
+    header = 30;
+    footer = 18;
+    while (header + row_count * row_pitch + footer > max_height && row_pitch > 14)
+      row_pitch--;
+  }
+
   int panel_width = 420;
   if (panel_width > framebuffer_width - 16)
     panel_width = framebuffer_width - 16;
   if (panel_width < 200)
     panel_width = 200;
 
-  int panel_height = 40 + row_count * row_pitch + 28;
-  if (panel_height > framebuffer_height - 8)
-    panel_height = framebuffer_height - 8;
+  int panel_height = header + row_count * row_pitch + footer;
+  if (panel_height > max_height)
+    panel_height = max_height;
 
   int panel_x = ((framebuffer_width - panel_width) / 2) & ~1;
   int panel_y = (framebuffer_height - panel_height) / 2;
@@ -1991,7 +2009,7 @@ static void DrawXfbIngameMenu(void *xfb)
   const int row_x   = panel_x + 16;
   const int row_w   = panel_width - 32;
   const int value_right = panel_x + panel_width - 14;
-  const int rows_y = panel_y + 40;
+  const int rows_y = panel_y + header;
   const int selected = InGameMenu_GetSelectedRow();
 
   for (int i = 0; i < row_count; i++)
@@ -2024,13 +2042,18 @@ static void DrawXfbIngameMenu(void *xfb)
     }
   }
 
-  const char *hint = InGameMenu_IsTopLevel()
-    ? "A SELECT  B BACK"
-    : "L/R CHANGE  B BACK";
+  const char *hint =
+    (InGameMenu_IsTopLevel() ||
+     InGameMenu_GetRowKind(InGameMenu_GetSelectedRow()) == INGAME_MENU_ROW_SUBMENU)
+      ? "A SELECT  B BACK"
+      : "L/R CHANGE  B BACK";
+  int hint_y = rows_y + row_count * row_pitch + 2;
+  if (hint_y + 14 > panel_y + panel_height)
+    hint_y = panel_y + panel_height - 16;
   DrawXfbString(
     xfb,
     panel_x + (panel_width - XfbTextWidth(hint)) / 2,
-    panel_y + panel_height - 26,
+    hint_y,
     hint);
 }
 

@@ -98,6 +98,20 @@ extern "C" int get_audio_drc_preset();     // 0=off, 1=+-1%, 2=+-3%, 3=+-15%
 extern "C" int get_audio_stats_preset();   // 0=off, 1=one line/sec to ndclog
 extern "C" int get_sound_clock_preset();   // SOUND_CLOCK: 1 = real time (never pace, see push)
 
+// Live accessors for the in-game AUDIO BUFFERS row (wii/wii_ingame_menu.cpp).
+// g_audio_buffers_preset is only copied into settings by LoadSettings() at
+// boot, so the overlay cannot change the ring depth through that preset. These
+// read/write the value the producer actually consults on every block instead.
+extern "C" int wii_audio_get_buffers(void)
+{
+    return (int)settings.emulator.AudioBuffers;
+}
+
+extern "C" void wii_audio_set_buffers(int value)
+{
+    settings.emulator.AudioBuffers = (u32)value;
+}
+
 // Set to 1 by wii_audio_aica_ready() once AICA_Init() has run. Until then
 // wii_audio_push_sample() is a no-op.
 static volatile int aica_ready = 0;

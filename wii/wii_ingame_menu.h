@@ -6,11 +6,14 @@
 // CONTINUE / submenu / EXIT list. A second press on EXIT is what finally calls
 // WiiExitToLoader(), so the ordered shutdown path in wii_exit.cpp is unchanged.
 //
-// The submenus hold a small, curated set of renderer presets that are safe to
-// change while the game is running (gxRend.cpp re-reads them every frame, or
-// every texture bind). They are the same g_*_preset globals the boot options
-// menu writes, so a change is picked up on the next frame and is never
-// persisted to the cfg.
+// The submenus hold a small, curated set of renderer and audio presets that are
+// safe to change while the game is running (gxRend.cpp re-reads them every
+// frame, or every texture bind; the AICA/ARM7 presets are re-read per sample or
+// per slice). They are the same g_*_preset globals the boot options menu writes,
+// so a change is picked up on the next frame and is never persisted to the cfg.
+// The one exception is AUDIO BUFFERS, which writes the live ring depth
+// (settings.emulator.AudioBuffers) through wii_audio.cpp accessors because the
+// boot preset is only applied once in LoadSettings().
 
 #ifndef WII_INGAME_MENU_H
 #define WII_INGAME_MENU_H
