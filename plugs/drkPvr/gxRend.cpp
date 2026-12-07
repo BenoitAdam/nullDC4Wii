@@ -1568,6 +1568,10 @@ static int fb = 0; // Current framebuffer index
 extern char fps_text[512];
 extern "C" int get_show_fps_overlay();
 
+// Grey level of the in-game overlay menu's checkerboard dots, in percent
+// (defined in wii/main.cpp). 0 = black dots, 100 = white dots.
+extern "C" int get_ingame_menu_stipple_gray_pct();
+
 // 5x7 bitmap font used by the software FPS overlay.
 static u8 GetXfbFontRow(char character, int row)
 {
@@ -1779,6 +1783,61 @@ static void DrawXfbFillRect(
         column,
         row,
         color);
+}
+
+
+// Fills a rectangle with a 2x2-pixel checkerboard: 2 pixels flat grey, 2 pixels
+// left completely untouched (the game), and every other ROW is offset by one
+// block so the grey blocks form a chessboard instead of vertical stripes. No
+// blending.
+//
+// YUY2 packs two horizontal pixels in one 32-bit word, and they SHARE the U/V
+// chroma bytes ([Y0][U][Y1][V] = bits 31..24 / 23..16 / 15..8 / 7..0 on the
+// big-endian Wii). So the grey unit is one whole word, written with neutral
+// chroma (0x80/0x80) and the grey luma in BOTH Y bytes — guaranteed grey — and
+// the next word is left byte-for-byte as the game wrote it.
+static void DrawXfbStippleRect(
+  void *xfb,
+  int x,
+  int y,
+  int width,
+  int height,
+  u32 gray_luma)
+{
+  if (xfb == NULL || rmode == NULL || width <= 0 || height <= 0)
+    return;
+
+  u32 *pixels = (u32 *)xfb;
+  const u32 framebuffer_width = rmode->fbWidth;
+  const u32 framebuffer_height = rmode->xfbHeight;
+  const u32 words_per_row = framebuffer_width / 2;
+  const int x0 = x & ~1;
+  const u32 start_word = (u32)x0 / 2;
+  const u32 gray = (gray_luma & 0xFFu);
+  const u32 gray_word = (gray << 24) | (gray << 8) | 0x00800080u; // Y0=Y1=gray, U=V=0x80
+
+  for (int row = y; row < y + height; row++)
+  {
+    if (row < 0 || (u32)row >= framebuffer_height)
+      continue;
+
+    for (int column = x0; column < x + width; column += 2)
+    {
+      if (column < 0 || (u32)column >= framebuffer_width)
+        continue;
+
+      const u32 word_x = (u32)column / 2;
+      if (word_x >= words_per_row)
+        continue;
+
+      // 2x2 checkerboard: even blocks (from the panel's left edge) are grey,
+      // odd blocks are left exactly as-is, and adding the row flips the phase
+      // every other row so a grey block is diagonally adjacent to the next one
+      // (chessboard) instead of lining up into vertical stripes.
+      if (((word_x - start_word + (u32)row) & 1u) == 0)
+        pixels[((u32)row * words_per_row) + word_x] = gray_word;
+    }
+  }
 }
 
 
@@ -2011,11 +2070,29 @@ static void DrawXfbIngameMenu(void *xfb)
   // Packed YUY2 pairs, same convention as DrawXfbString(): neutral chroma,
   // only the luma byte changes.
   const u32 border_color = 0xC080C080; // light grey
-  const u32 panel_color  = 0x10801080; // black
   const u32 bar_color    = 0x60806080; // dark grey selection bar
 
-  DrawXfbFillRect(xfb, panel_x, panel_y, panel_width, panel_height, border_color);
-  DrawXfbFillRect(xfb, panel_x + 2, panel_y + 2, panel_width - 4, panel_height - 4, panel_color);
+  // Panel background: a 2x2-pixel checkerboard of grey / untouched blocks (YUY2
+  // chroma is shared per pixel pair, so the unit is a 32-bit word = 2 pixels).
+  // The grey level comes from g_ingame_menu_stipple_gray_pct (wii/main.cpp).
+  //
+  // IMPORTANT: the border used to be drawn by filling the WHOLE panel with
+  // border_color and then painting the interior over it. That wiped the game
+  // behind the panel before the stripes ran, so the "untouched" 2-pixel blocks
+  // showed that opaque grey instead of the game — which is why the panel never
+  // looked transparent. Draw a real 2-pixel frame instead and leave the interior
+  // to the stripe fill.
+  int gray_pct = get_ingame_menu_stipple_gray_pct();
+  if (gray_pct < 0)   gray_pct = 0;
+  if (gray_pct > 100) gray_pct = 100;
+  const u32 gray_luma = (u32)gray_pct * 255u / 100u;
+
+  DrawXfbFillRect(xfb, panel_x, panel_y, panel_width, 2, border_color);                     // top
+  DrawXfbFillRect(xfb, panel_x, panel_y + panel_height - 2, panel_width, 2, border_color); // bottom
+  DrawXfbFillRect(xfb, panel_x, panel_y, 2, panel_height, border_color);                   // left
+  DrawXfbFillRect(xfb, panel_x + panel_width - 2, panel_y, 2, panel_height, border_color); // right
+
+  DrawXfbStippleRect(xfb, panel_x + 2, panel_y + 2, panel_width - 4, panel_height - 4, gray_luma);
 
   const char *title = InGameMenu_Title();
   DrawXfbString(

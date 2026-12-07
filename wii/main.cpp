@@ -1934,6 +1934,18 @@ extern "C" {
   int get_show_fps_overlay() { return g_show_fps_overlay; }
 }
 
+// In-game overlay menu panel background: a 2x2-pixel checkerboard of grey /
+// untouched blocks (the game shows through the untouched blocks). The XFB is
+// YUY2, so chroma is shared by each 2-pixel pair; the real unit is a 2-pixel
+// block. This value is the grey level of the grey blocks, in percent:
+// 0 = black, 50 = mid grey, 100 = white. Change it if the panel is too dark or
+// too light — it is not a preset and is not saved to any cfg.
+int g_ingame_menu_stipple_gray_pct = 25;
+
+extern "C" {
+  int get_ingame_menu_stipple_gray_pct() { return g_ingame_menu_stipple_gray_pct; }
+}
+
 // ============================================================================
 // CONTROLLER TYPE
 // ============================================================================
