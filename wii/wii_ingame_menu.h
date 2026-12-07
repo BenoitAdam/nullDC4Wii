@@ -72,6 +72,8 @@ int InGameMenu_NeedsHostPoll(void);
 // Dynamic row view for the software XFB renderer. All strings are static and
 // must not be freed. GetRowValue() returns "" for an action row and ">" for a
 // submenu row; for an option row it returns the formatted value.
+// GetRowDescription() returns a short explanation for the selected preset
+// (copied from the main options menu), or "" when none applies.
 int         InGameMenu_IsTopLevel(void);
 const char *InGameMenu_Title(void);
 int         InGameMenu_GetRowCount(void);
@@ -79,6 +81,7 @@ int         InGameMenu_GetSelectedRow(void);
 int         InGameMenu_GetRowKind(int row);
 const char *InGameMenu_GetRowLabel(int row);
 const char *InGameMenu_GetRowValue(int row);
+const char *InGameMenu_GetRowDescription(int row);
 
 #ifdef __cplusplus
 }

@@ -173,16 +173,17 @@ struct InGameOptionRow
     int        *value;
     int         count;
     const char *const *names;
+    const char *desc;   // short explanation shown at bottom of overlay (or "")
 };
 
 // ── Submenu contents ────────────────────────────────────────────────────────
 // Page 1 (GENERAL) tier-1 performance/visibility switches.
 static const InGameOptionRow kGeneralRows[] =
 {
-    { "SHOW FPS",      &g_show_fps_overlay,      2, kOffOn },
-    { "FRAMESKIP",     &g_frameskip_preset,      5, kFrameskip },
-    { "SPEED LIMIT",   &g_speed_limiter_preset,  2, kOffOn },
-    { "RATIO",         &g_ratio_preset,          3, kRatio },
+    { "SHOW FPS",      &g_show_fps_overlay,      2, kOffOn,    "GAMEPLAY FPS AND SPEED OVERLAY" },
+    { "FRAMESKIP",     &g_frameskip_preset,      5, kFrameskip,"AUTO = LOWER FPS BUT 100% SPEED" },
+    { "SPEED LIMIT",   &g_speed_limiter_preset,  2, kOffOn,    "STOPS SPEED EXCEEDING 100%" },
+    { "RATIO",         &g_ratio_preset,          3, kRatio,    "SCREEN ASPECT RATIO" },
 };
 
 // Page 2 (GRAPHICS) tier-2 visual fixes. TEXTURE CACHE moved here from GENERAL
@@ -190,16 +191,16 @@ static const InGameOptionRow kGeneralRows[] =
 // pays off with the address-sized VERY FAST PLUS cache.
 static const InGameOptionRow kGraphicsRows[] =
 {
-    { "TEXTURE CACHE",  &g_texture_cache_preset,     0, NULL },
-    { "VQ CMPR",        &g_vq_cmpr_preset,           2, kOffOn },
-    { "BLEND MODE",     &g_blend_mode_preset,        2, kOffOn },
-    { "PUNCH THROUGH",  &g_punch_through_preset,     2, kOffOn },
-    { "TRANS SORT",     &g_trans_sort_preset,        2, kOffOn },
-    { "RENDER TO TEX",  &g_render_to_texture_preset, 4, kRenderToTex },
-    { "SPLIT SCREEN",   &g_split_screen_preset,      4, kSplitScreen },
-    { "VERTEX COLOR",   &g_vertex_color_preset,      2, kOffOn },
-    { "SPRITE COLOR",   &g_sprite_color_preset,      2, kOffOn },
-    { "FOG",            &g_fog_preset,               2, kOffOn },
+    { "TEXTURE CACHE",  &g_texture_cache_preset,     0, NULL,        "HUGE FPS IMPACT. FULL AFTER CACHE/LEVEL RELOAD" },
+    { "VQ CMPR",        &g_vq_cmpr_preset,           2, kOffOn,      "FIX VQ GLITCHES. FULL AFTER CACHE/LEVEL RELOAD" },
+    { "BLEND MODE",     &g_blend_mode_preset,        2, kOffOn,      "ON FOR RESIDENT EVIL 3" },
+    { "PUNCH THROUGH",  &g_punch_through_preset,     2, kOffOn,      "PT LIST ALPHA TEST" },
+    { "TRANS SORT",     &g_trans_sort_preset,        2, kOffOn,      "TRANSLUCENT POLYS / NO FLICKERS" },
+    { "RENDER TO TEX",  &g_render_to_texture_preset, 4, kRenderToTex,"MIRRORS/TV SCREENS/SCOPE" },
+    { "SPLIT SCREEN",   &g_split_screen_preset,      4, kSplitScreen,"FOR 2P/3P/4P. OFF IF JUST 1P" },
+    { "VERTEX COLOR",   &g_vertex_color_preset,      2, kOffOn,      "CRAZY TAXI ARROW OR JSR LOGO" },
+    { "SPRITE COLOR",   &g_sprite_color_preset,      2, kOffOn,      "SPRITE BASECOL. OFF = ALWAYS WHITE" },
+    { "FOG",            &g_fog_preset,               2, kOffOn,      "DISTANCE HAZE (RACERS/OUTDOORS)" },
 };
 
 // Page 3 (DEPTH) tier-2 visual fixes. AUTOSORT is deliberately absent: its
@@ -207,11 +208,11 @@ static const InGameOptionRow kGraphicsRows[] =
 // boot, so enabling it from here would silently do nothing.
 static const InGameOptionRow kDepthRows[] =
 {
-    { "LEGACY DEPTH",  &g_legacy_depth_preset,  2, kOffOn },
-    { "DEPTH CLIP",    &g_depth_clip_preset,    3, kDepthClip },
-    { "FIXED DEPTH",   &g_fixed_depth_preset,   3, kFixedDepth },
-    { "FAR CLAMP",     &g_far_clamp_preset,     2, kOffOn },
-    { "HUD PASS",      &g_hud_pass_preset,      3, kHudPass },
+    { "LEGACY DEPTH",  &g_legacy_depth_preset,  2, kOffOn,    "OVERRIDES FIXED DEPTH" },
+    { "DEPTH CLIP",    &g_depth_clip_preset,    3, kDepthClip,"2D/MENUS INVISIBLE ON REAL WII" },
+    { "FIXED DEPTH",   &g_fixed_depth_preset,   3, kFixedDepth,"FIXED NEAR/FAR PLANES. Z-FIGHTING" },
+    { "FAR CLAMP",     &g_far_clamp_preset,     2, kOffOn,    "FAR SCENERY DEPTH ORDER" },
+    { "HUD PASS",      &g_hud_pass_preset,      3, kHudPass,  "HUD BACK W/ FIXED DEPTH=TIGHT" },
 };
 
 // Page 4 (WIDTH/SCALE) framing controls. All are re-read while the video mode
@@ -220,10 +221,10 @@ static const InGameOptionRow kDepthRows[] =
 // steps of 16, matching the boot menu's cycle exactly.
 static const InGameOptionRow kWidthScaleRows[] =
 {
-    { "X SCALER",     &g_x_scaler_preset,     2, kOffOn },
-    { "Y SCALER",     &g_y_scaler_preset,     2, kOffOn },
-    { "H SCALER",     &g_h_scaler_preset,     2, kOffOn },
-    { "CANVAS WIDTH", &g_canvas_width_preset, -1, NULL },
+    { "X SCALER",     &g_x_scaler_preset,     2, kOffOn, "ON FOR OMICRON/WACKY RACES" },
+    { "Y SCALER",     &g_y_scaler_preset,     2, kOffOn, "VERTICAL SSAA / FLICKER FILTER" },
+    { "H SCALER",     &g_h_scaler_preset,     2, kOffOn, "320-WIDE (PIXEL-DOUBLED) MODES" },
+    { "CANVAS WIDTH", &g_canvas_width_preset, -1, NULL,  "SF3 DOUBLE IMPACT=384" },
 };
 
 // Page 5 (AUDIO) live-safe audio switches. AUDIO BUFFERS is the one row that
@@ -234,99 +235,99 @@ static const InGameOptionRow kWidthScaleRows[] =
 // The AICA row is a submenu marker (count -4), handled before the option rows.
 static const InGameOptionRow kAudioRows[] =
 {
-    { "AUDIO DRC",      &g_audio_drc_preset,      4, kDrc },
-    { "AUDIO BUFFERS",  NULL,                    -2, NULL },
-    { "SOUND CLOCK",    &g_sound_clock_preset,    2, kSoundClock },
-    { "CD CLOCK",       &g_cdda_clock_preset,     2, kCddaClock },
-    { "CD MUSIC",       &g_cdda_preset,           2, kOffOn },
-    { "ARM7 SPEED",     &g_arm7_speed_preset,     3, kArm7Speed },
-    { "ARM7 BATCH",     &g_arm7_batch_preset,    -3, NULL },
-    { "ARM7 STR ALIGN", &g_arm7_str_align_preset, 2, kOffOn },
-    { "AICA",           NULL,                    -4, NULL },
-    { "ADPCM LOOP",     &g_adpcm_loop_preset,     2, kOffOn },
-    { "AUDIO STATS",    &g_audio_stats_preset,    2, kOffOn },
+    { "AUDIO DRC",      &g_audio_drc_preset,      4, kDrc,       "RETUNES OUTPUT TO KILL CRACKLE" },
+    { "AUDIO BUFFERS",  NULL,                    -2, NULL,       "RING DEPTH - 0 NEVER PACES EMU" },
+    { "SOUND CLOCK",    &g_sound_clock_preset,    2, kSoundClock,"MUSIC TEMPO IF SLOW (PER GAME)" },
+    { "CD CLOCK",       &g_cdda_clock_preset,     2, kCddaClock, "CD MUSIC KEEPS TEMPO IF SLOW" },
+    { "CD MUSIC",       &g_cdda_preset,           2, kOffOn,     "GD-ROM CD AUDIO TRACKS" },
+    { "ARM7 SPEED",     &g_arm7_speed_preset,     3, kArm7Speed, "LOWER = LESS CPU (SOUND CPU)" },
+    { "ARM7 BATCH",     &g_arm7_batch_preset,    -3, NULL,       "FEWER ARM7 CALLS, SAME AUDIO" },
+    { "ARM7 STR ALIGN", &g_arm7_str_align_preset, 2, kOffOn,     "ARMV3-STRICT UNALIGNED STR" },
+    { "AICA",           NULL,                    -4, NULL,       "AICA MIXER / DMA OPTIONS" },
+    { "ADPCM LOOP",     &g_adpcm_loop_preset,     2, kOffOn,     "STREAMED ADPCM CONTEXT RESET" },
+    { "AUDIO STATS",    &g_audio_stats_preset,    2, kOffOn,     "1 LINE/SEC AUDIO STATS TO LOG" },
 };
 
 // AUDIO > AICA: the AICA mixer / DMA switches, all re-read per sample.
 static const InGameOptionRow kAicaRows[] =
 {
-    { "AICA CA CLAMP", &g_aica_ca_clamp_preset, 2, kOffOn },
-    { "AICA DMA READ", &g_aica_dma_read_preset, 2, kOffOn },
-    { "AICA FAST",     &g_aica_fast_preset,     2, kOffOn },
-    { "AICA RACE",     &g_aica_race_preset,     2, kOffOn },
-    { "AICA REL CULL", &g_aica_rel_cull_preset, 4, kRelCull },
+    { "AICA CA CLAMP", &g_aica_ca_clamp_preset, 2, kOffOn,  "STOP DECODING AT LOOP END" },
+    { "AICA DMA READ", &g_aica_dma_read_preset, 2, kOffOn,  "DMA WRITE ALSO COPIES AICA TO RAM" },
+    { "AICA FAST",     &g_aica_fast_preset,     2, kOffOn,  "SIMPLER MIXER (FASTER)" },
+    { "AICA RACE",     &g_aica_race_preset,     2, kOffOn,  "SYNC G2 DMA WITH AICA" },
+    { "AICA REL CULL", &g_aica_rel_cull_preset, 4, kRelCull,"SKIP VERY QUIET RELEASE VOICES" },
 };
 
 // Page 6 (CORE GPU) frame-live renderer scheduling/cache switches.
 static const InGameOptionRow kCoreGpuRows[] =
 {
-    { "ASYNC RENDER", &g_async_render_preset, 2, kOffOn },
-    { "RENDER DELAY", &g_render_delay_preset, 3, kRenderDelay },
-    { "TMEM CACHE",   &g_tmem_cache_preset,   2, kOffOn },
+    { "ASYNC RENDER", &g_async_render_preset, 2, kOffOn,      "OVERLAP GPU DRAWDONE WITH SH4" },
+    { "RENDER DELAY", &g_render_delay_preset, 3, kRenderDelay,"EXTRA RENDER-TIMING HEADROOM" },
+    { "TMEM CACHE",   &g_tmem_cache_preset,   2, kOffOn,      "SKIP UNCHANGED GX TEX LOADS" },
 };
 
 // Page 7 (DISC/GD-ROM) I/O pacing. GDROM DELAY is numeric KB/s, not an index.
 static const InGameOptionRow kDiscRows[] =
 {
-    { "DISC BULK",    &g_disc_bulk_preset,   2, kOffOn },
-    { "GDROM DELAY",  &g_gdrom_delay,       -7, NULL },
-    { "GDROM SPINUP", &g_gdrom_spinup_preset, 2, kOffOn },
+    { "DISC BULK",    &g_disc_bulk_preset,   2, kOffOn, "LOAD WHOLE DISC IMAGE TO RAM" },
+    { "GDROM DELAY",  &g_gdrom_delay,       -7, NULL,   "CAP GD-ROM READ SPEED (KB/S)" },
+    { "GDROM SPINUP", &g_gdrom_spinup_preset, 2, kOffOn, "SPINUP DELAY FOR SLOW LOADS" },
 };
 
 // Page 8 (FIXES) correctness fixes that are safe to toggle mid-game.
 static const InGameOptionRow kFixesRows[] =
 {
-    { "TEX CLAMP FIX", &g_tex_clamp_fix_preset, 2, kOffOn },
+    { "TEX CLAMP FIX", &g_tex_clamp_fix_preset, 2, kOffOn, "MIRROR/CLAMP OUTSIDE 0..1 UV" },
 };
 
 // Page 9 (LOGS) debug/profiling output. These do not change emulation, they
 // only turn instrumented logging on in /ndclog.txt.
 static const InGameOptionRow kLogsRows[] =
 {
-    { "DEBUG MESSAGE", &g_debug_message,       2, kOffOn },
-    { "DEBUG LOOP",    &g_debug_loop,          2, kOffOn },
-    { "DEBUG GDROM",   &g_debug_gdrom,         2, kOffOn },
-    { "FRAME PROF",    &g_frame_prof_preset,   3, kFrameProf },
-    { "TA PROFILE",    &g_ta_profile_preset,   2, kOffOn },
-    { "SCENE LOG",     &g_scene_log_preset,    2, kOffOn },
-    { "AUDIO STATS",   &g_audio_stats_preset,  2, kOffOn },
-    { "STRIP DEDUP",   &g_strip_dedup_preset,  3, kStripDedup },
-    { "DISC CENSUS",   &g_disc_census_preset,  2, kOffOn },
+    { "DEBUG MESSAGE", &g_debug_message,       2, kOffOn,     "LOGS TO /NDCLOG.TXT ON SD" },
+    { "DEBUG LOOP",    &g_debug_loop,          2, kOffOn,     "LOGS TO /NDCLOG.TXT ON SD" },
+    { "DEBUG GDROM",   &g_debug_gdrom,         2, kOffOn,     "LOGS TO /NDCLOG.TXT ON SD" },
+    { "FRAME PROF",    &g_frame_prof_preset,   3, kFrameProf, "PER-FRAME TIMING TO LOG" },
+    { "TA PROFILE",    &g_ta_profile_preset,   2, kOffOn,     "TA STRIP/TILE CENSUS TO LOG" },
+    { "SCENE LOG",     &g_scene_log_preset,    2, kOffOn,     "PER-SCENE POLY COUNT TO LOG" },
+    { "AUDIO STATS",   &g_audio_stats_preset,  2, kOffOn,     "1 LINE/SEC AUDIO STATS TO LOG" },
+    { "STRIP DEDUP",   &g_strip_dedup_preset,  3, kStripDedup,"LOG/DEDUPE REPEATED STRIPS" },
+    { "DISC CENSUS",   &g_disc_census_preset,  2, kOffOn,     "LOG DISC READ STATS" },
 };
 
 // Page 10 (HACKS) the named per-game hacks, one switch each.
 static const InGameOptionRow kHacksRows[] =
 {
-    { "HOKUTO HACK",     &g_hokuto_hack_preset,               2, kOffOn },
-    { "PUYO HACK",       &g_puyo_hack_preset,                 2, kOffOn },
-    { "DINO CRISIS HACK", &g_dino_crisis_inventory_hack_preset, 2, kOffOn },
+    { "HOKUTO HACK",      &g_hokuto_hack_preset,               2, kOffOn, "HOKUTO NO KEN SPECIFIC FIX" },
+    { "PUYO HACK",        &g_puyo_hack_preset,                 2, kOffOn, "PUYO PUYO SPECIFIC FIX" },
+    { "DINO CRISIS HACK", &g_dino_crisis_inventory_hack_preset, 2, kOffOn, "DINO CRISIS INVENTORY FIX" },
 };
 
 // Page 11 (CPU TIMING) SH4 clock/accuracy. All live: the interpreter and the
 // scheduler read these every slice.
 static const InGameOptionRow kCpuTimingRows[] =
 {
-    { "SH4 CLOCK",    &g_sh4_clock_preset,    -8, NULL },
-    { "ACCURACY INT", &g_accuracy_int_preset,  3, kAccuracy },
-    { "ACCURACY FPU", &g_accuracy_fpu_preset,  3, kAccuracy },
+    { "SH4 CLOCK",    &g_sh4_clock_preset,    -8, NULL,     "LOWER = LESS CPU LOAD" },
+    { "ACCURACY INT", &g_accuracy_int_preset,  3, kAccuracy, "INT TIMING ACCURACY" },
+    { "ACCURACY FPU", &g_accuracy_fpu_preset,  3, kAccuracy, "FPU TIMING ACCURACY" },
 };
 
 // Page 12 (CONFIG) custom-settings file actions.
 static const InGameOptionRow kConfigRows[] =
 {
-    { "SAVE CONFIG",   NULL, -5, NULL },
-    { "LOAD CUSTOM",   NULL, -5, NULL },
-    { "DELETE CUSTOM", NULL, -5, NULL },
+    { "SAVE CONFIG",   NULL, -5, NULL, "SAVE CURRENT PRESETS TO FILE" },
+    { "LOAD CUSTOM",   NULL, -5, NULL, "LOAD SAVED CUSTOM PRESETS" },
+    { "DELETE CUSTOM", NULL, -5, NULL, "DELETE SAVED CUSTOM PRESETS" },
 };
 
 // Page 13 (INFO/STATUS) read-only. Values are computed in option_label().
 static const InGameOptionRow kInfoRows[] =
 {
-    { "FPS",           NULL, -6, NULL },
-    { "SPEED",         NULL, -6, NULL },
-    { "TEXTURE CACHE", NULL, -6, NULL },
-    { "JIT HIT RATE",  NULL, -6, NULL },
-    { "AUDIO RING",    NULL, -6, NULL },
+    { "FPS",           NULL, -6, NULL, "CURRENT FRAMES PER SECOND" },
+    { "SPEED",         NULL, -6, NULL, "CURRENT EMULATION SPEED" },
+    { "TEXTURE CACHE", NULL, -6, NULL, "CACHE MODE AND HIT RATE" },
+    { "JIT HIT RATE",  NULL, -6, NULL, "SH4 JIT BLOCK HIT RATE" },
+    { "AUDIO RING",    NULL, -6, NULL, "AUDIO RING BUFFER LEVEL" },
 };
 
 // ── View / top-level model ──────────────────────────────────────────────────
@@ -1093,4 +1094,17 @@ const char *InGameMenu_GetRowValue(int row)
     if (row < 0 || row >= count)
         return "";
     return option_label(&view_rows(s_view)[row]);
+}
+
+const char *InGameMenu_GetRowDescription(int row)
+{
+    if (s_view == IG_VIEW_TOP)
+        return "";
+
+    const int count = view_row_count(s_view);
+    if (row < 0 || row >= count)
+        return "";
+
+    const char *desc = view_rows(s_view)[row].desc;
+    return desc ? desc : "";
 }

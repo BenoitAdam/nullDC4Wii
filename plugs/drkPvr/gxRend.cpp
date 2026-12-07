@@ -2018,17 +2018,21 @@ static void DrawXfbIngameMenu(void *xfb)
   // Pages longer than the screen (the 15-row top level, and HACKS/LOGS) are
   // shown through a scroll window: pick the best pitch, then compute how many
   // rows actually fit and window around the selection.
+  const char *desc = InGameMenu_GetRowDescription(selected);
+  const bool has_desc = (desc != NULL && desc[0] != '\0');
+  const bool in_submenu = !InGameMenu_IsTopLevel();
+
   int row_pitch = 18;
   int header = 40;
-  int footer = 28;
+  int footer = has_desc ? 64 : (in_submenu ? 42 : 28); // room for desc + hint inside panel
   int visible = row_count;
   const int max_height = framebuffer_height - 8;
   while (header + visible * row_pitch + footer > max_height && row_pitch > 16)
     row_pitch--;
   if (header + visible * row_pitch + footer > max_height)
   {
-    header = 34;
-    footer = 20;
+    header = 32;
+    footer = has_desc ? 60 : (in_submenu ? 36 : 20);
     while (header + visible * row_pitch + footer > max_height && row_pitch > 14)
       row_pitch--;
   }
@@ -2050,6 +2054,12 @@ static void DrawXfbIngameMenu(void *xfb)
   }
 
   int panel_width = 420;
+  if (has_desc)
+  {
+    int needed = XfbTextWidth(desc) + 28;
+    if (needed > panel_width)
+      panel_width = needed;
+  }
   if (panel_width > framebuffer_width - 16)
     panel_width = framebuffer_width - 16;
   if (panel_width < 200)
@@ -2110,6 +2120,7 @@ static void DrawXfbIngameMenu(void *xfb)
   for (int j = 0; j < visible; j++)
   {
     const int i = first + j;
+
     const int y = rows_y + j * row_pitch;
     const int kind = InGameMenu_GetRowKind(i);
 
@@ -2160,9 +2171,38 @@ static void DrawXfbIngameMenu(void *xfb)
     hint = "B BACK";
   else
     hint = "L/R CHANGE  B BACK";
-  int hint_y = rows_y + visible * row_pitch + 2;
-  if (hint_y + 14 > panel_y + panel_height)
-    hint_y = panel_y + panel_height - 16;
+
+  const int content_bottom = rows_y + visible * row_pitch;
+  int hint_y = content_bottom + 4;
+  if (has_desc)
+  {
+    // Keep description close to the last option, with a small gap before hint.
+    int desc_y = content_bottom + 2;
+    hint_y = desc_y + 16;
+
+    const int max_hint_y = panel_y + panel_height - 18;
+    if (hint_y > max_hint_y)
+    {
+      const int shift = hint_y - max_hint_y;
+      hint_y -= shift;
+      desc_y -= shift;
+    }
+    if (desc_y < content_bottom + 2)
+      desc_y = content_bottom + 2;
+
+    DrawXfbString(
+      xfb,
+      panel_x + (panel_width - XfbTextWidth(desc)) / 2,
+      desc_y,
+      desc);
+  }
+  else
+  {
+    const int max_hint_y = panel_y + panel_height - 18;
+    if (hint_y > max_hint_y)
+      hint_y = max_hint_y;
+  }
+
   DrawXfbString(
     xfb,
     panel_x + (panel_width - XfbTextWidth(hint)) / 2,
