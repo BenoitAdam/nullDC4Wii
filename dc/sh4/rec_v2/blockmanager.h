@@ -26,7 +26,14 @@ extern "C" {
 #endif
 
 // Enable statistics tracking (disable in release builds for better performance)
-// #define BM_ENABLE_STATS
+#define BM_ENABLE_STATS
+//
+// Enabled for the in-game INFO/STATUS page, which shows a live JIT hit rate.
+// The counters live inside bm_GetCode()/bm_CheckCache(), i.e. the C fallback
+// path taken on a dynamic-branch cache miss or a timeslice resume — the emitted
+// inline fast path in wii_driver.cpp never enters this function. The cost is a
+// handful of increments on a path that already hashes, scans a bucket vector
+// and possibly compiles a block.
 
 typedef void DynarecCodeEntry();
 

@@ -2991,6 +2991,56 @@ void game_presets_load(const char* cfg_path)
 }
 
 // ---------------------------------------------------------------------------
+// Public: apply a standalone key=value file (in-game CONFIG page)
+// ---------------------------------------------------------------------------
+
+// SAVE CONFIG writes nothing but key=value lines, and LOAD CUSTOM replays them
+// through the same parser game_presets.cfg uses. Section headers are allowed
+// but ignored, so a saved file can be hand-edited into a normal section later.
+// s_cfg_path and g_matched_preset_name are deliberately left alone: this is a
+// mid-game reload of the live presets, not a re-selection of the game's preset.
+void game_presets_apply_custom(const char* cfg_path)
+{
+    FILE* f = fopen(cfg_path, "r");
+    if (!f)
+    {
+        printf("[game_presets] No custom config at %s\n", cfg_path);
+        return;
+    }
+
+    preset_clear(&s_scratch);
+
+    int  applied = 0;
+    char line[256];
+    while (fgets(line, sizeof(line), f))
+    {
+        char* s = str_trim(line);
+
+        if (!*s || *s == '#' || *s == ';') continue;
+        if (*s == '[' || *s == '<') continue;   // section header: ignored
+
+        char* eq = strchr(s, '=');
+        if (!eq) continue;
+        *eq = '\0';
+
+        char* key = str_trim(s);
+        char* val = str_trim(eq + 1);
+        strip_inline_comment(val);
+        val = str_trim(val);
+
+        if (*key && *val)
+        {
+            apply_kv(&s_scratch, key, val);
+            applied++;
+        }
+    }
+    fclose(f);
+
+    preset_apply_fields(&s_scratch);
+    printf("[game_presets] Custom config: %d key(s) from %s\n", applied, cfg_path);
+}
+
+// ---------------------------------------------------------------------------
 // Public: apply
 // ---------------------------------------------------------------------------
 

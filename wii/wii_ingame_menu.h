@@ -11,9 +11,13 @@
 // frame, or every texture bind; the AICA/ARM7 presets are re-read per sample or
 // per slice). They are the same g_*_preset globals the boot options menu writes,
 // so a change is picked up on the next frame and is never persisted to the cfg.
-// The one exception is AUDIO BUFFERS, which writes the live ring depth
-// (settings.emulator.AudioBuffers) through wii_audio.cpp accessors because the
-// boot preset is only applied once in LoadSettings().
+// Two deliberate exceptions:
+//   - AUDIO BUFFERS writes the live ring depth (settings.emulator.AudioBuffers)
+//     through wii_audio.cpp accessors because the boot preset is only applied
+//     once in LoadSettings().
+//   - The CONFIG page's SAVE/LOAD/DELETE actions write and replay a separate
+//     custom_config.cfg (wii/main.cpp) holding only the frame-live presets, so
+//     nothing boot-latched can be restored mid-game.
 
 #ifndef WII_INGAME_MENU_H
 #define WII_INGAME_MENU_H
@@ -33,6 +37,7 @@ extern "C" {
 #define INGAME_MENU_ROW_ACTION  0
 #define INGAME_MENU_ROW_SUBMENU 1
 #define INGAME_MENU_ROW_OPTION  2
+#define INGAME_MENU_ROW_INFO    3 // read-only value row (INFO/STATUS page, logs)
 
 // Polls the menu with the already-merged raw held-button masks. This is the
 // only place menu navigation/open-combo edges are consumed. It must be called

@@ -53,6 +53,18 @@ void game_presets_apply(const char* filepath);
 void game_presets_apply_named(const char* filepath, const char* preset);
 
 /**
+ * Apply a standalone key=value file written by the in-game CONFIG page
+ * (SAVE CONFIG). Unlike game_presets_apply(), no section header is needed and
+ * every recognised key in the file is applied in order; unknown keys print the
+ * usual warning. s_cfg_path and g_matched_preset_name are left untouched, so
+ * this is safe to call mid-game: it only writes the live preset globals.
+ * Only frame-live presets are written by SAVE CONFIG, so nothing here needs a
+ * relaunch to take effect.
+ * @param cfg_path Full path to the custom config file
+ */
+void game_presets_apply_custom(const char* cfg_path);
+
+/**
  * Name of the last matched preset keyword (empty string if no match).
  * Displayed in the options menu under the game name.
  */

@@ -335,6 +335,17 @@ void bm_ResetStats()
 	bm_stats_misses = 0;
 	bm_stats_cache_hits = 0;
 }
+
+// INFO/STATUS overlay: live block-manager hit rate (0..100). Three counter
+// reads; total_blocks is passed NULL because walking 16K buckets is not
+// something a per-frame menu draw should do.
+extern "C" int get_jit_hit_pct(void)
+{
+	u32 hits = 0, misses = 0, cache_hits = 0;
+	bm_GetStats(&hits, &misses, &cache_hits, 0);
+	u32 total = hits + misses + cache_hits;
+	return total ? (int)(((u64)(hits + cache_hits) * 100u) / total) : 0;
+}
 #endif
 
 #endif //#ifndef HOST_NO_REC

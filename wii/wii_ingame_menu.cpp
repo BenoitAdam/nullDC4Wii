@@ -15,6 +15,7 @@
 #include "wii/wii_ingame_menu.h"
 #include "wii/wii_exit.h"
 #include <stdio.h>   // snprintf for the numeric CANVAS WIDTH value
+#include <string.h>  // strcmp for the INFO/STATUS row selector
 
 // Presets owned by wii/main.cpp. These have external C++ linkage there (the
 // boot options menu cycles them directly), so the overlay can write them too.
@@ -23,6 +24,7 @@ extern int g_frameskip_preset;
 extern int g_speed_limiter_preset;
 extern int g_ratio_preset;
 extern int g_texture_cache_preset;
+extern int g_vq_cmpr_preset;
 
 extern int g_fog_preset;
 extern int g_vertex_color_preset;
@@ -43,6 +45,51 @@ extern int g_x_scaler_preset;
 extern int g_y_scaler_preset;
 extern int g_h_scaler_preset;
 extern int g_canvas_width_preset;
+
+// CORE GPU / DISC / FIXES / LOGS / HACKS / CPU TIMING presets. Same globals the
+// boot options pages cycle; every one is re-read while the frame is built or
+// per texture bind / per GD-ROM tick, so they are frame-live.
+extern int g_async_render_preset;
+extern int g_render_delay_preset;
+extern int g_tmem_cache_preset;
+extern int g_disc_bulk_preset;
+extern int g_gdrom_delay;
+extern int g_gdrom_spinup_preset;
+extern int g_tex_clamp_fix_preset;
+
+// These live in wii/main.cpp as plain ints.
+extern int g_debug_message;
+extern int g_debug_loop;
+extern int g_debug_gdrom;
+extern int g_scene_log_preset;
+extern int g_strip_dedup_preset;
+extern int g_disc_census_preset;
+extern int g_hokuto_hack_preset;
+extern int g_puyo_hack_preset;
+extern int g_dino_crisis_inventory_hack_preset;
+extern int g_sh4_clock_preset;
+extern int g_accuracy_int_preset;
+extern int g_accuracy_fpu_preset;
+
+// Defined in plugs/drkPvr/frame_prof.cpp and Renderer_if.cpp with C linkage.
+extern "C" int g_frame_prof_preset;
+extern "C" int g_ta_profile_preset;
+
+// INFO/STATUS read-only data sources. SPG.cpp publishes the once-a-second FPS
+// and speed figures, gxRend.cpp the texture-cache hit percentage, and the
+// block manager the JIT hit rate. None of these are presets.
+extern "C" float get_spg_fps(void);
+extern "C" float get_spg_speed(void);
+extern "C" int   get_texc_cached_pct(void);
+extern "C" int   get_jit_hit_pct(void);
+
+// CONFIG page actions, implemented in wii/main.cpp where the preset globals,
+// the app folder and selectedFilePath all live. They return 0 on success and
+// -1 on failure so the menu can show a one-line confirmation in its title
+// (the paths and the filesystem errors go to /ndclog.txt).
+extern "C" int wii_custom_config_save(void);
+extern "C" int wii_custom_config_load(void);
+extern "C" int wii_custom_config_delete(void);
 
 // Audio presets, same globals the boot AUDIO page (main.cpp, page 4) cycles.
 // All of these are re-read per AICA sample / per ARM7 slice, so they are
@@ -81,6 +128,12 @@ static const char *const kFixedDepth[]  = { "DYNAMIC", "WIDE", "TIGHT" };
 static const char *const kDepthClip[]   = { "LEGACY", "MARGIN", "NOCLIP" };
 static const char *const kHudPass[]     = { "OFF", "OVERLAY", "PROTECT" };
 
+// CORE GPU / DISC / LOGS / CPU TIMING values.
+static const char *const kRenderDelay[] = { "OFF", "HW-LIKE", "FLYCAST" };
+static const char *const kFrameProf[]   = { "OFF", "SUMMARY", "TAIL FRAMES" };
+static const char *const kStripDedup[]  = { "OFF", "CENSUS", "SKIP REPEAT" };
+static const char *const kAccuracy[]    = { "FAST", "BALANCED", "ACCURATE" };
+
 // Audio value labels (boot AUDIO page wording, shortened to fit one row).
 static const char *const kDrc[]         = { "OFF", "GENTLE", "NORMAL", "WIDE" };
 static const char *const kSoundClock[]  = { "EMULATED", "REAL TIME" };
@@ -110,6 +163,10 @@ static const char *const kBufNames[]    = {
 //        cycled through kBufOrder (the preset is only applied at boot)
 //  -3  = ARM7 BATCH: preset value is the batch size, cycled through kBatchOrder
 //  -4  = submenu marker (AICA row): not a value, shows ">"
+//  -5  = action row (CONFIG): A triggers it, there is no value
+//  -6  = read-only INFO/STATUS row: value is computed, never adjusted
+//  -7  = numeric GDROM DELAY (KB/s), cycled through kGdromDelayOrder
+//  -8  = numeric SH4 CLOCK (MHz), stepped 150..200 by 5
 struct InGameOptionRow
 {
     const char *label;
@@ -126,12 +183,15 @@ static const InGameOptionRow kGeneralRows[] =
     { "FRAMESKIP",     &g_frameskip_preset,      5, kFrameskip },
     { "SPEED LIMIT",   &g_speed_limiter_preset,  2, kOffOn },
     { "RATIO",         &g_ratio_preset,          3, kRatio },
-    { "TEXTURE CACHE", &g_texture_cache_preset,  0, NULL },
 };
 
-// Page 2 (GRAPHICS) tier-2 visual fixes.
+// Page 2 (GRAPHICS) tier-2 visual fixes. TEXTURE CACHE moved here from GENERAL
+// and sits first, followed by VQ CMPR, because the two interact: VQ CMPR only
+// pays off with the address-sized VERY FAST PLUS cache.
 static const InGameOptionRow kGraphicsRows[] =
 {
+    { "TEXTURE CACHE",  &g_texture_cache_preset,     0, NULL },
+    { "VQ CMPR",        &g_vq_cmpr_preset,           2, kOffOn },
     { "BLEND MODE",     &g_blend_mode_preset,        2, kOffOn },
     { "PUNCH THROUGH",  &g_punch_through_preset,     2, kOffOn },
     { "TRANS SORT",     &g_trans_sort_preset,        2, kOffOn },
@@ -197,6 +257,78 @@ static const InGameOptionRow kAicaRows[] =
     { "AICA REL CULL", &g_aica_rel_cull_preset, 4, kRelCull },
 };
 
+// Page 6 (CORE GPU) frame-live renderer scheduling/cache switches.
+static const InGameOptionRow kCoreGpuRows[] =
+{
+    { "ASYNC RENDER", &g_async_render_preset, 2, kOffOn },
+    { "RENDER DELAY", &g_render_delay_preset, 3, kRenderDelay },
+    { "TMEM CACHE",   &g_tmem_cache_preset,   2, kOffOn },
+};
+
+// Page 7 (DISC/GD-ROM) I/O pacing. GDROM DELAY is numeric KB/s, not an index.
+static const InGameOptionRow kDiscRows[] =
+{
+    { "DISC BULK",    &g_disc_bulk_preset,   2, kOffOn },
+    { "GDROM DELAY",  &g_gdrom_delay,       -7, NULL },
+    { "GDROM SPINUP", &g_gdrom_spinup_preset, 2, kOffOn },
+};
+
+// Page 8 (FIXES) correctness fixes that are safe to toggle mid-game.
+static const InGameOptionRow kFixesRows[] =
+{
+    { "TEX CLAMP FIX", &g_tex_clamp_fix_preset, 2, kOffOn },
+};
+
+// Page 9 (LOGS) debug/profiling output. These do not change emulation, they
+// only turn instrumented logging on in /ndclog.txt.
+static const InGameOptionRow kLogsRows[] =
+{
+    { "DEBUG MESSAGE", &g_debug_message,       2, kOffOn },
+    { "DEBUG LOOP",    &g_debug_loop,          2, kOffOn },
+    { "DEBUG GDROM",   &g_debug_gdrom,         2, kOffOn },
+    { "FRAME PROF",    &g_frame_prof_preset,   3, kFrameProf },
+    { "TA PROFILE",    &g_ta_profile_preset,   2, kOffOn },
+    { "SCENE LOG",     &g_scene_log_preset,    2, kOffOn },
+    { "AUDIO STATS",   &g_audio_stats_preset,  2, kOffOn },
+    { "STRIP DEDUP",   &g_strip_dedup_preset,  3, kStripDedup },
+    { "DISC CENSUS",   &g_disc_census_preset,  2, kOffOn },
+};
+
+// Page 10 (HACKS) the named per-game hacks, one switch each.
+static const InGameOptionRow kHacksRows[] =
+{
+    { "HOKUTO HACK",     &g_hokuto_hack_preset,               2, kOffOn },
+    { "PUYO HACK",       &g_puyo_hack_preset,                 2, kOffOn },
+    { "DINO CRISIS HACK", &g_dino_crisis_inventory_hack_preset, 2, kOffOn },
+};
+
+// Page 11 (CPU TIMING) SH4 clock/accuracy. All live: the interpreter and the
+// scheduler read these every slice.
+static const InGameOptionRow kCpuTimingRows[] =
+{
+    { "SH4 CLOCK",    &g_sh4_clock_preset,    -8, NULL },
+    { "ACCURACY INT", &g_accuracy_int_preset,  3, kAccuracy },
+    { "ACCURACY FPU", &g_accuracy_fpu_preset,  3, kAccuracy },
+};
+
+// Page 12 (CONFIG) custom-settings file actions.
+static const InGameOptionRow kConfigRows[] =
+{
+    { "SAVE CONFIG",   NULL, -5, NULL },
+    { "LOAD CUSTOM",   NULL, -5, NULL },
+    { "DELETE CUSTOM", NULL, -5, NULL },
+};
+
+// Page 13 (INFO/STATUS) read-only. Values are computed in option_label().
+static const InGameOptionRow kInfoRows[] =
+{
+    { "FPS",           NULL, -6, NULL },
+    { "SPEED",         NULL, -6, NULL },
+    { "TEXTURE CACHE", NULL, -6, NULL },
+    { "JIT HIT RATE",  NULL, -6, NULL },
+    { "AUDIO RING",    NULL, -6, NULL },
+};
+
 // ── View / top-level model ──────────────────────────────────────────────────
 #define IG_VIEW_TOP        0
 #define IG_VIEW_GENERAL    1
@@ -205,6 +337,14 @@ static const InGameOptionRow kAicaRows[] =
 #define IG_VIEW_WIDTHSCALE 4
 #define IG_VIEW_AUDIO      5
 #define IG_VIEW_AICA       6
+#define IG_VIEW_COREGPU    7
+#define IG_VIEW_DISC       8
+#define IG_VIEW_FIXES      9
+#define IG_VIEW_LOGS       10
+#define IG_VIEW_HACKS      11
+#define IG_VIEW_CPUTIMING  12
+#define IG_VIEW_CONFIG     13
+#define IG_VIEW_INFO       14
 
 #define IG_TOP_CONTINUE   0
 #define IG_TOP_GENERAL    1
@@ -212,16 +352,30 @@ static const InGameOptionRow kAicaRows[] =
 #define IG_TOP_DEPTH      3
 #define IG_TOP_WIDTHSCALE 4
 #define IG_TOP_AUDIO      5
-#define IG_TOP_EXIT       6
-#define IG_TOP_COUNT      7
+#define IG_TOP_COREGPU    6
+#define IG_TOP_DISC       7
+#define IG_TOP_FIXES      8
+#define IG_TOP_LOGS       9
+#define IG_TOP_HACKS      10
+#define IG_TOP_CPUTIMING  11
+#define IG_TOP_CONFIG     12
+#define IG_TOP_INFO       13
+#define IG_TOP_EXIT       14
+#define IG_TOP_COUNT      15
 
 static const char *const kTopLabels[IG_TOP_COUNT] =
 {
-    "CONTINUE", "GENERAL", "GRAPHICS", "DEPTH", "WIDTH/SCALE", "AUDIO", "EXIT"
+    "CONTINUE", "GENERAL", "GRAPHICS", "DEPTH", "WIDTH/SCALE", "AUDIO",
+    "CORE GPU", "DISC/GD-ROM", "FIXES", "LOGS", "HACKS", "CPU TIMING",
+    "CONFIG", "INFO/STATUS", "EXIT"
 };
 static const int kTopKinds[IG_TOP_COUNT] =
 {
     INGAME_MENU_ROW_ACTION,  INGAME_MENU_ROW_SUBMENU,
+    INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_SUBMENU,
+    INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_SUBMENU,
+    INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_SUBMENU,
+    INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_SUBMENU,
     INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_SUBMENU,
     INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_SUBMENU,
     INGAME_MENU_ROW_ACTION
@@ -237,6 +391,14 @@ static const InGameOptionRow *view_rows(int view)
         case IG_VIEW_WIDTHSCALE: return kWidthScaleRows;
         case IG_VIEW_AUDIO:      return kAudioRows;
         case IG_VIEW_AICA:       return kAicaRows;
+        case IG_VIEW_COREGPU:    return kCoreGpuRows;
+        case IG_VIEW_DISC:       return kDiscRows;
+        case IG_VIEW_FIXES:      return kFixesRows;
+        case IG_VIEW_LOGS:       return kLogsRows;
+        case IG_VIEW_HACKS:      return kHacksRows;
+        case IG_VIEW_CPUTIMING:  return kCpuTimingRows;
+        case IG_VIEW_CONFIG:     return kConfigRows;
+        case IG_VIEW_INFO:       return kInfoRows;
         default:                 return NULL;
     }
 }
@@ -257,6 +419,22 @@ static int view_row_count(int view)
             return (int)(sizeof(kAudioRows) / sizeof(kAudioRows[0]));
         case IG_VIEW_AICA:
             return (int)(sizeof(kAicaRows) / sizeof(kAicaRows[0]));
+        case IG_VIEW_COREGPU:
+            return (int)(sizeof(kCoreGpuRows) / sizeof(kCoreGpuRows[0]));
+        case IG_VIEW_DISC:
+            return (int)(sizeof(kDiscRows) / sizeof(kDiscRows[0]));
+        case IG_VIEW_FIXES:
+            return (int)(sizeof(kFixesRows) / sizeof(kFixesRows[0]));
+        case IG_VIEW_LOGS:
+            return (int)(sizeof(kLogsRows) / sizeof(kLogsRows[0]));
+        case IG_VIEW_HACKS:
+            return (int)(sizeof(kHacksRows) / sizeof(kHacksRows[0]));
+        case IG_VIEW_CPUTIMING:
+            return (int)(sizeof(kCpuTimingRows) / sizeof(kCpuTimingRows[0]));
+        case IG_VIEW_CONFIG:
+            return (int)(sizeof(kConfigRows) / sizeof(kConfigRows[0]));
+        case IG_VIEW_INFO:
+            return (int)(sizeof(kInfoRows) / sizeof(kInfoRows[0]));
         default:
             return IG_TOP_COUNT;
     }
@@ -272,6 +450,10 @@ static int view_row_count(int view)
 // corruption. Every other mode in this list is fully live.
 static const int kTexCacheOrder[] = { 0, 6, 1, 2, 7, 3 };
 #define TEX_CACHE_ORDER_N ((int)(sizeof(kTexCacheOrder) / sizeof(kTexCacheOrder[0])))
+
+// GDROM DELAY menu order, matching the boot menu's 0/1800/3600/7200/14400 cycle.
+static const int kGdromDelayOrder[] = { 0, 1800, 3600, 7200, 14400 };
+#define GDROM_DELAY_ORDER_N ((int)(sizeof(kGdromDelayOrder) / sizeof(kGdromDelayOrder[0])))
 
 static const char *tex_cache_label(int value)
 {
@@ -302,6 +484,65 @@ static const char *option_label(const InGameOptionRow *row)
     {
         case -4: // submenu marker
             return ">";
+
+        case -5: // action row (CONFIG): no value
+            return "";
+
+        case -6: // read-only INFO/STATUS row
+        {
+            // One static buffer: the renderer asks for one row at a time.
+            static char info[32];
+            const char *label = row->label;
+
+            if (strcmp(label, "FPS") == 0)
+            {
+                snprintf(info, sizeof(info), "%.1f", get_spg_fps());
+                return info;
+            }
+            if (strcmp(label, "SPEED") == 0)
+            {
+                snprintf(info, sizeof(info), "%.1f%%", get_spg_speed());
+                return info;
+            }
+            if (strcmp(label, "TEXTURE CACHE") == 0)
+            {
+                snprintf(info, sizeof(info), "%s %d%%",
+                         tex_cache_label(g_texture_cache_preset),
+                         get_texc_cached_pct());
+                return info;
+            }
+            if (strcmp(label, "JIT HIT RATE") == 0)
+            {
+                snprintf(info, sizeof(info), "%d%%", get_jit_hit_pct());
+                return info;
+            }
+            if (strcmp(label, "AUDIO RING") == 0)
+            {
+                return kBufNames[order_index(kBufOrder, BUF_ORDER_N,
+                                             wii_audio_get_buffers())];
+            }
+            return "";
+        }
+
+        case -7: // GDROM DELAY: numeric KB/s
+        {
+            static char gdrom[16];
+            const int v = *row->value;
+            if (v <= 0)
+                return "OFF";
+            snprintf(gdrom, sizeof(gdrom), "%d KB/S", v);
+            return gdrom;
+        }
+
+        case -8: // SH4 CLOCK: numeric MHz
+        {
+            static char clock[16];
+            const int v = *row->value;
+            if (v >= 200)
+                return "200MHZ";
+            snprintf(clock, sizeof(clock), "%dMHZ", v);
+            return clock;
+        }
 
         case -3: // ARM7 BATCH: value is the batch size
             return kBatchNames[order_index(kBatchOrder, BATCH_ORDER_N, *row->value)];
@@ -342,6 +583,32 @@ static void adjust_option(const InGameOptionRow *row, int dir)
     {
         case -4: // submenu rows are entered with A, never cycled
             return;
+
+        case -5: // action rows fire on A, never cycle
+        case -6: // read-only INFO/STATUS rows
+            return;
+
+        case -7: // GDROM DELAY: numeric cycle 0/1800/3600/7200/14400
+        {
+            int index = order_index(kGdromDelayOrder, GDROM_DELAY_ORDER_N,
+                                    *row->value);
+            index = (index + dir + GDROM_DELAY_ORDER_N) % GDROM_DELAY_ORDER_N;
+            *row->value = kGdromDelayOrder[index];
+            return;
+        }
+
+        case -8: // SH4 CLOCK: 150..200 MHz in steps of 5, wrapping at the ends
+        {
+            int v = *row->value;
+            if (v < 150) v = 150;
+            if (v > 200) v = 200;
+            if (dir < 0)
+                v = (v <= 150) ? 200 : v - 5;
+            else
+                v = (v >= 200) ? 150 : v + 5;
+            *row->value = v;
+            return;
+        }
 
         case -3:
         {
@@ -401,6 +668,34 @@ static void adjust_option(const InGameOptionRow *row, int dir)
     if (v < 0)             v = row->count - 1;
     else if (v >= row->count) v = 0;
     *row->value = v;
+}
+
+// CONFIG page: rows are actions, not values. Called once on an A press, and
+// the outcome is echoed in the panel title so it is visible on real hardware
+// (the file path and any filesystem error only go to /ndclog.txt).
+static char s_config_status[16] = "";
+
+static void run_config_action(int row)
+{
+    int ok = -1;
+
+    switch (row)
+    {
+        case 0: ok = wii_custom_config_save();   break;
+        case 1: ok = wii_custom_config_load();   break;
+        case 2: ok = wii_custom_config_delete(); break;
+        default: return;
+    }
+
+    if (row == 0)
+        snprintf(s_config_status, sizeof(s_config_status),
+                 ok == 0 ? "CONFIG SAVED" : "SAVE FAILED");
+    else if (row == 1)
+        snprintf(s_config_status, sizeof(s_config_status),
+                 ok == 0 ? "CONFIG LOADED" : "NO CUSTOM FILE");
+    else
+        snprintf(s_config_status, sizeof(s_config_status),
+                 ok == 0 ? "CUSTOM DELETED" : "NO CUSTOM FILE");
 }
 
 // ── State ───────────────────────────────────────────────────────────────────
@@ -475,6 +770,8 @@ static void enter_view(int view)
     }
     s_view = view;
     s_sel  = 0;
+    if (view == IG_VIEW_CONFIG)
+        s_config_status[0] = '\0';   // no stale "SAVED" from the previous visit
 }
 
 // Back out of the current submenu (or close the overlay at the top level).
@@ -617,6 +914,38 @@ void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld)
                     enter_view(IG_VIEW_AUDIO);
                     break;
 
+                case IG_TOP_COREGPU:
+                    enter_view(IG_VIEW_COREGPU);
+                    break;
+
+                case IG_TOP_DISC:
+                    enter_view(IG_VIEW_DISC);
+                    break;
+
+                case IG_TOP_FIXES:
+                    enter_view(IG_VIEW_FIXES);
+                    break;
+
+                case IG_TOP_LOGS:
+                    enter_view(IG_VIEW_LOGS);
+                    break;
+
+                case IG_TOP_HACKS:
+                    enter_view(IG_VIEW_HACKS);
+                    break;
+
+                case IG_TOP_CPUTIMING:
+                    enter_view(IG_VIEW_CPUTIMING);
+                    break;
+
+                case IG_TOP_CONFIG:
+                    enter_view(IG_VIEW_CONFIG);
+                    break;
+
+                case IG_TOP_INFO:
+                    enter_view(IG_VIEW_INFO);
+                    break;
+
                 case IG_TOP_EXIT:
                 default:
                     s_open = false;
@@ -631,6 +960,10 @@ void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld)
 
             if (row->count == -4) // "AICA >" row: open the nested submenu
                 enter_view(IG_VIEW_AICA);
+            else if (row->count == -5) // action row (CONFIG)
+                run_config_action(s_sel);
+            else if (row->count == -6) // read-only INFO/STATUS row: nothing to do
+                ;
             else
                 // A doubles as "cycle this value forward", so a player who never
                 // reaches for Left/Right can still change the highlighted row.
@@ -690,6 +1023,14 @@ const char *InGameMenu_Title(void)
         case IG_VIEW_WIDTHSCALE: return "WIDTH/SCALE";
         case IG_VIEW_AUDIO:      return "AUDIO";
         case IG_VIEW_AICA:       return "AICA";
+        case IG_VIEW_COREGPU:    return "CORE GPU";
+        case IG_VIEW_DISC:       return "DISC/GD-ROM";
+        case IG_VIEW_FIXES:      return "FIXES";
+        case IG_VIEW_LOGS:       return "LOGS (DEBUG)";
+        case IG_VIEW_HACKS:      return "HACKS";
+        case IG_VIEW_CPUTIMING:  return "CPU TIMING";
+        case IG_VIEW_CONFIG:     return s_config_status[0] ? s_config_status : "CONFIG";
+        case IG_VIEW_INFO:       return "INFO/STATUS";
         default:                 return "GAME MENU";
     }
 }
@@ -718,6 +1059,10 @@ int InGameMenu_GetRowKind(int row)
         return INGAME_MENU_ROW_ACTION;
     if (view_rows(s_view)[row].count == -4) // nested submenu (AICA)
         return INGAME_MENU_ROW_SUBMENU;
+    if (view_rows(s_view)[row].count == -5) // action row (CONFIG)
+        return INGAME_MENU_ROW_ACTION;
+    if (view_rows(s_view)[row].count == -6) // read-only INFO/STATUS row
+        return INGAME_MENU_ROW_INFO;
     return INGAME_MENU_ROW_OPTION;
 }
 

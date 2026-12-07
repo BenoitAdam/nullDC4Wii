@@ -1932,10 +1932,12 @@ static int XfbTextWidth(const char *text)
 // as the FPS text: the game is still running behind it.
 //
 // The panel is data-driven from wii/wii_ingame_menu.h: the top level is
-// CONTINUE / GENERAL > / GRAPHICS > / DEPTH > / WIDTH/SCALE > / AUDIO > / EXIT,
+// CONTINUE / GENERAL / GRAPHICS / DEPTH / WIDTH/SCALE / AUDIO / CORE GPU /
+// DISC/GD-ROM / FIXES / LOGS / HACKS / CPU TIMING / CONFIG / INFO/STATUS / EXIT,
 // and each submenu lists a small set of frame-live renderer/audio presets
 // (AUDIO itself opens a nested AICA submenu). Up/Down moves, Left/Right changes
-// the highlighted value, A selects, B backs out or closes.
+// the highlighted value, A selects, B backs out or closes. Pages longer than
+// the panel scroll to keep the highlight visible.
 static void DrawXfbIngameMenu(void *xfb)
 {
   if (xfb == NULL || rmode == NULL)
@@ -1950,25 +1952,42 @@ static void DrawXfbIngameMenu(void *xfb)
   int row_count = InGameMenu_GetRowCount();
   if (row_count < 1)
     return;
-  if (row_count > 12) // safety; no menu page comes near this
-    row_count = 12;
+
+  const int selected = InGameMenu_GetSelectedRow();
 
   // 5x7 font drawn at 2x is 14 px tall, so 18 px is the comfortable pitch.
-  // The AUDIO page (11 rows including its AICA submenu) would not fit a
-  // 240-line XFB at that pitch, so shrink the title/footer margins first,
-  // then the pitch, never below 16 px (2 px gap between rows).
+  // Pages longer than the screen (the 15-row top level, and HACKS/LOGS) are
+  // shown through a scroll window: pick the best pitch, then compute how many
+  // rows actually fit and window around the selection.
   int row_pitch = 18;
   int header = 40;
   int footer = 28;
+  int visible = row_count;
   const int max_height = framebuffer_height - 8;
-  while (header + row_count * row_pitch + footer > max_height && row_pitch > 16)
+  while (header + visible * row_pitch + footer > max_height && row_pitch > 16)
     row_pitch--;
-  if (header + row_count * row_pitch + footer > max_height)
+  if (header + visible * row_pitch + footer > max_height)
   {
-    header = 30;
-    footer = 18;
-    while (header + row_count * row_pitch + footer > max_height && row_pitch > 14)
+    header = 34;
+    footer = 20;
+    while (header + visible * row_pitch + footer > max_height && row_pitch > 14)
       row_pitch--;
+  }
+
+  // Capacity with the final margins/pitch, and the first visible row so the
+  // highlighted one can never scroll off the top or bottom.
+  visible = (max_height - header - footer) / row_pitch;
+  if (visible < 3)
+    visible = 3;
+  if (visible > row_count)
+    visible = row_count;
+
+  int first = 0;
+  if (row_count > visible)
+  {
+    first = selected - visible / 2;
+    if (first < 0)                    first = 0;
+    if (first > row_count - visible)  first = row_count - visible;
   }
 
   int panel_width = 420;
@@ -1977,7 +1996,7 @@ static void DrawXfbIngameMenu(void *xfb)
   if (panel_width < 200)
     panel_width = 200;
 
-  int panel_height = header + row_count * row_pitch + footer;
+  int panel_height = header + visible * row_pitch + footer;
   if (panel_height > max_height)
     panel_height = max_height;
 
@@ -2010,11 +2029,11 @@ static void DrawXfbIngameMenu(void *xfb)
   const int row_w   = panel_width - 32;
   const int value_right = panel_x + panel_width - 14;
   const int rows_y = panel_y + header;
-  const int selected = InGameMenu_GetSelectedRow();
 
-  for (int i = 0; i < row_count; i++)
+  for (int j = 0; j < visible; j++)
   {
-    const int y = rows_y + i * row_pitch;
+    const int i = first + j;
+    const int y = rows_y + j * row_pitch;
     const int kind = InGameMenu_GetRowKind(i);
 
     if (i == selected)
@@ -2042,12 +2061,29 @@ static void DrawXfbIngameMenu(void *xfb)
     }
   }
 
-  const char *hint =
-    (InGameMenu_IsTopLevel() ||
-     InGameMenu_GetRowKind(InGameMenu_GetSelectedRow()) == INGAME_MENU_ROW_SUBMENU)
-      ? "A SELECT  B BACK"
-      : "L/R CHANGE  B BACK";
-  int hint_y = rows_y + row_count * row_pitch + 2;
+  // Scroll cue: a small "..." on the side that has more rows. There is no
+  // arrow glyph in the software font. The "more below" cue sits on the footer
+  // line (right edge, opposite the centred hint) instead of under the last row
+  // so it can never overlap that row's right-aligned value.
+  {
+    const int cue_x = panel_x + panel_width - 12 - XfbTextWidth("...");
+    if (first > 0)
+      DrawXfbString(xfb, cue_x, panel_y + 10, "...");
+    if (first + visible < row_count)
+      DrawXfbString(xfb, cue_x, panel_y + panel_height - 18, "...");
+  }
+
+  const int sel_kind = InGameMenu_GetRowKind(InGameMenu_GetSelectedRow());
+  const char *hint;
+  if (InGameMenu_IsTopLevel() || sel_kind == INGAME_MENU_ROW_SUBMENU)
+    hint = "A SELECT  B BACK";
+  else if (sel_kind == INGAME_MENU_ROW_ACTION)
+    hint = "A RUN  B BACK";
+  else if (sel_kind == INGAME_MENU_ROW_INFO)
+    hint = "B BACK";
+  else
+    hint = "L/R CHANGE  B BACK";
+  int hint_y = rows_y + visible * row_pitch + 2;
   if (hint_y + 14 > panel_y + panel_height)
     hint_y = panel_y + panel_height - 16;
   DrawXfbString(
@@ -2497,10 +2533,11 @@ static TextureCacheDesc* bump_alloc(u32 pixel_bytes, u32 **pixel_out)
 // whatever this map returns before trusting it.
 // Texture-cache instrumentation counters. Declared up here because
 // fast_bump_alloc() below bumps the wrap counter; they are read and printed
-// once a second by tex_frame_reset(). Every increment site is gated behind
-// DEBUG_MESSAGE() (not just the final printf), so none of this runs unless
-// DEBUG MESSAGE is on — the sole exception is g_texc_wraps_frame, which also
-// drives the always-on s_plus_arena_ok give-up valve below.
+// once a second by tex_frame_reset(). The two headline counts (binds/decodes)
+// are always incremented because the in-game INFO/STATUS page shows the cache
+// hit percentage; every other breakdown counter is gated behind DEBUG_MESSAGE()
+// at its increment site. g_texc_wraps_frame also drives the always-on
+// s_plus_arena_ok give-up valve below.
 static u32 g_texc_binds   = 0;
 static u32 g_texc_decodes = 0;
 static u32 g_texc_frames  = 0;
@@ -2522,6 +2559,8 @@ static u32 g_texc_wraps_frame = 0; // arena wraps inside the current frame — N
                                    // DEBUG_MESSAGE()-gated, see comment above
 static u32 g_texc_allocs   = 0; // arena allocations, i.e. distinct slots handed out
 static u32 g_texc_alloc_kb = 0; // KB handed out — tells us how big the arena must be
+static u32 g_texc_cached_pct = 0; // last once-a-second hit percentage (INFO/STATUS)
+extern "C" int get_texc_cached_pct(void) { return (int)g_texc_cached_pct; }
 static u32 s_plus_wrap_frames = 0; // consecutive frames in which the arena wrapped
 static u32 g_texc_wrapskip = 0;    // TEX_WRAP_GUARD: allocations sent to the skimp
                                    // slot rather than overwrite a live arena byte
@@ -2864,25 +2903,26 @@ static void tex_frame_reset()
   hash_map_reset();   // clear hash map — O(4 KB memset), fast on PPC
   // params.vram sentinels survive across frames.
 
-  // Texture-cache report, once a second, for whichever preset is active.
-  // Every counter feeding it is itself DEBUG_MESSAGE()-gated at its increment
-  // site (see the declaration comment above), so with DEBUG MESSAGE off this
-  // whole block — cadence counter included — costs one function call and a
-  // branch per frame, nothing accumulates, and nothing prints. Turning DEBUG
-  // MESSAGE on is enough to get the numbers back. This is how the whole
-  // very_fast/very_fast_plus investigation was settled - keep it.
-  if (DEBUG_MESSAGE() && ++g_texc_frames >= 60)
+  // Texture-cache report, once a second, for whichever preset is active. The
+  // binds/decodes headline pair always runs so INFO/STATUS has a live figure;
+  // the detailed breakdown counters are DEBUG_MESSAGE()-gated at their
+  // increment sites, and only the printf itself is gated here.
+  if (++g_texc_frames >= 60)
   {
     u32 cached_pct = g_texc_binds ? (100u * (g_texc_binds - g_texc_decodes)) / g_texc_binds : 0u;
-    printf("[TEXC] p%d %uf binds=%u dec=%u (%u%% cached, %u/frame) miss: stride=%u new=%u sent=%u shape=%u dirty=%u | stale=%u wraps=%u mapfull=%u arena=%u(vq=%u pal=%u oth=%u) allocs=%u allocKB=%u plusarena=%u wrapskip=%u drains=%u\n",
-           get_texture_cache_preset(), g_texc_frames, g_texc_binds, g_texc_decodes,
-           cached_pct, g_texc_decodes / g_texc_frames,
-           g_texc_m_stride, g_texc_m_new, g_texc_m_sent, g_texc_m_shape, g_texc_m_dirty,
-           g_texc_stale, g_texc_wraps, g_texc_mapfull, g_texc_arena,
-           g_texc_a_vq, g_texc_a_pal, g_texc_a_oth,
-           g_texc_allocs, g_texc_alloc_kb, s_plus_arena_ok ? 1u : 0u, g_texc_wrapskip,
-           g_texc_drains);
-    fflush(stdout); // log is freopen'd to SD; without this the tail is lost
+    g_texc_cached_pct = cached_pct;
+    if (DEBUG_MESSAGE())
+    {
+      printf("[TEXC] p%d %uf binds=%u dec=%u (%u%% cached, %u/frame) miss: stride=%u new=%u sent=%u shape=%u dirty=%u | stale=%u wraps=%u mapfull=%u arena=%u(vq=%u pal=%u oth=%u) allocs=%u allocKB=%u plusarena=%u wrapskip=%u drains=%u\n",
+             get_texture_cache_preset(), g_texc_frames, g_texc_binds, g_texc_decodes,
+             cached_pct, g_texc_decodes / g_texc_frames,
+             g_texc_m_stride, g_texc_m_new, g_texc_m_sent, g_texc_m_shape, g_texc_m_dirty,
+             g_texc_stale, g_texc_wraps, g_texc_mapfull, g_texc_arena,
+             g_texc_a_vq, g_texc_a_pal, g_texc_a_oth,
+             g_texc_allocs, g_texc_alloc_kb, s_plus_arena_ok ? 1u : 0u, g_texc_wrapskip,
+             g_texc_drains);
+      fflush(stdout); // log is freopen'd to SD; without this the tail is lost
+    }
     g_texc_frames = g_texc_binds = g_texc_decodes = 0;
     g_texc_m_stride = g_texc_m_new = g_texc_m_sent = g_texc_m_shape = 0;
     g_texc_m_dirty = g_texc_stale = 0;
@@ -5787,7 +5827,7 @@ static void SetTextureParams(PolyParam *mod, bool caller_sets_op)
   u32 tex_addr = (mod->tcw.NO_PAL.TexAddr << 3) & VRAM_MASK;
   const u32 orig_tex_addr = tex_addr;
   u32 *ptex_skmp = (u32 *)&params.vram[tex_addr];
-  if (DEBUG_MESSAGE()) g_texc_binds++; // see tex_frame_reset()
+  g_texc_binds++; // always on: feeds the INFO/STATUS cache hit percentage
 
   // Declare all variables needed by section 1 upfront.
   bool is_vq = mod->tcw.NO_PAL.VQ_Comp;
@@ -6392,9 +6432,9 @@ static void SetTextureParams(PolyParam *mod, bool caller_sets_op)
              : np_dirty ? 3u
              : (np_fpmiss || (!np && !is_vq && *ptex_skmp != 0xDEADBEEF)) ? 1u
              : 2u;
+    g_texc_decodes++; // always on: feeds the INFO/STATUS cache hit percentage
     if (DEBUG_MESSAGE())
     {
-      g_texc_decodes++; // see tex_frame_reset()
       // Attribute the miss. Only runs on misses, so the cost is irrelevant.
       if (stride_dyn)                                  g_texc_m_stride++;
       else if (pbuff->addr != tex_addr && pbuff->addr != orig_tex_addr)

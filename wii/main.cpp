@@ -2635,6 +2635,239 @@ static void loadGamePresets()
   printf("Game presets: none found\n");
 }
 
+// ── CONFIG page: custom settings file ───────────────────────────────────────
+// SAVE CONFIG writes every preset the in-game overlay can change to
+// custom_config.cfg next to boot.dol (falling back to the current device's
+// games folder when the loader handed us no argv). LOAD CUSTOM replays that
+// file through the game_presets.cfg key=value parser, so the same lines work if
+// the file is copied into a real preset [section] by hand.
+//
+// Only frame-live presets are written. Boot-only switches (fastmem, bcache,
+// dyn_ic, audio_block, arm7_jit, ...) are deliberately absent: applying them
+// mid-game does nothing or worse, and the in-game overlay cannot change them
+// either. The file is also never auto-loaded at boot -- that would silently
+// override the game's own [section] in game_presets.cfg -- so LOAD CUSTOM has
+// to be picked on the CONFIG page, which is what the menu implies.
+
+#define CUSTOM_CONFIG_NAME "custom_config.cfg"
+
+extern "C" int  wii_audio_get_buffers(void);
+extern "C" void wii_audio_set_buffers(int value);
+
+// Same folder precedence as loadGamePresets(): the DOL folder first, then the
+// games root of whichever device is mounted.
+static bool custom_config_path(char* out, size_t out_size)
+{
+  const char* dir = g_app_dir;
+  if (!dir[0])
+    dir = (g_storage_source == STORAGE_USB) ? g_usb_games_root : g_sd_games_root;
+  if (!dir[0])
+    return false;
+
+  snprintf(out, out_size, "%s%s", dir, CUSTOM_CONFIG_NAME);
+  return true;
+}
+
+// Values whose parser does not take a bare number, spelled as the parser wants
+// them (see parse_ratio / parse_tex_cache / parse_accuracy / parse_frameskip in
+// game_presets.cpp). Everything else is written as a plain integer.
+static const char* cfg_name_ratio(int v)
+{
+  return v == 0 ? "original" : v == 2 ? "auto" : "fullscreen";
+}
+
+static const char* cfg_name_tex_cache(int v)
+{
+  switch (v)
+  {
+    case 0:  return "very_fast";
+    case 6:  return "very_fast_plus";
+    case 1:  return "fast";
+    case 2:  return "normal";
+    case 7:  return "normal_plus";
+    case 3:  return "quality";
+    default: return "normal";   // debug-only EXTRA modes are not selectable
+  }
+}
+
+static const char* cfg_name_accuracy(int v)
+{
+  return v == 0 ? "fast" : v == 2 ? "accurate" : "balanced";
+}
+
+static const char* cfg_name_frameskip(int v)
+{
+  switch (v)
+  {
+    case 0:  return "0";
+    case 1:  return "1";
+    case 2:  return "2";
+    case 3:  return "auto";
+    default: return "auto_max";
+  }
+}
+
+static void write_custom_config(FILE* f)
+{
+  fprintf(f, ";; NullDC4Wii in-game CONFIG save (LOAD CUSTOM on the CONFIG page)\n");
+  fprintf(f, ";; Only frame-live presets are stored. Any line can be copied into a\n");
+  fprintf(f, ";; game_presets.cfg [section] to make it permanent for that game.\n\n");
+  fprintf(f, "[custom]\n\n");
+
+  fprintf(f, ";; GENERAL\n");
+  fprintf(f, "show_fps=%d\n",     g_show_fps_overlay ? 1 : 0);
+  fprintf(f, "frameskip=%s\n",    cfg_name_frameskip(g_frameskip_preset));
+  fprintf(f, "speed_limiter=%d\n", g_speed_limiter_preset ? 1 : 0);
+  fprintf(f, "ratio=%s\n",        cfg_name_ratio(g_ratio_preset));
+
+  fprintf(f, "\n;; GRAPHICS\n");
+  fprintf(f, "tex_cache=%s\n",         cfg_name_tex_cache(g_texture_cache_preset));
+  fprintf(f, "vq_cmpr=%d\n",           g_vq_cmpr_preset ? 1 : 0);
+  fprintf(f, "blend_mode=%d\n",        g_blend_mode_preset ? 1 : 0);
+  fprintf(f, "punch_through=%d\n",     g_punch_through_preset ? 1 : 0);
+  fprintf(f, "trans_sort=%d\n",        g_trans_sort_preset ? 1 : 0);
+  fprintf(f, "render_to_texture=%d\n", g_render_to_texture_preset);
+  fprintf(f, "split_screen=%d\n",      g_split_screen_preset);
+  fprintf(f, "vertex_color=%d\n",      g_vertex_color_preset ? 1 : 0);
+  fprintf(f, "sprite_color=%d\n",      g_sprite_color_preset ? 1 : 0);
+  fprintf(f, "fog=%d\n",               g_fog_preset ? 1 : 0);
+
+  fprintf(f, "\n;; DEPTH\n");
+  fprintf(f, "legacy_depth=%d\n", g_legacy_depth_preset ? 1 : 0);
+  fprintf(f, "depth_clip=%d\n",   g_depth_clip_preset);
+  fprintf(f, "fixed_depth=%d\n",  g_fixed_depth_preset);
+  fprintf(f, "far_clamp=%d\n",    g_far_clamp_preset ? 1 : 0);
+  fprintf(f, "hud_pass=%d\n",     g_hud_pass_preset);
+
+  fprintf(f, "\n;; WIDTH/SCALE\n");
+  fprintf(f, "x_scaler=%d\n",     g_x_scaler_preset ? 1 : 0);
+  fprintf(f, "y_scaler=%d\n",     g_y_scaler_preset ? 1 : 0);
+  fprintf(f, "h_scaler=%d\n",     g_h_scaler_preset ? 1 : 0);
+  fprintf(f, "canvas_width=%d\n", g_canvas_width_preset);
+
+  fprintf(f, "\n;; AUDIO\n");
+  fprintf(f, "audio_drc=%d\n",      g_audio_drc_preset);
+  fprintf(f, "audio_buffers=%d\n",  wii_audio_get_buffers());
+  fprintf(f, "sound_clock=%d\n",    g_sound_clock_preset);
+  fprintf(f, "cdda_clock=%d\n",     g_cdda_clock_preset);
+  fprintf(f, "cdda=%d\n",           g_cdda_preset ? 1 : 0);
+  fprintf(f, "arm7_speed=%d\n",     g_arm7_speed_preset);
+  fprintf(f, "arm7_batch=%d\n",     g_arm7_batch_preset);
+  fprintf(f, "arm7_str_align=%d\n", g_arm7_str_align_preset ? 1 : 0);
+  fprintf(f, "adpcm_loop=%d\n",     g_adpcm_loop_preset ? 1 : 0);
+  // audio_stats is stored once, under LOGS, even though both pages expose it.
+
+  fprintf(f, "\n;; AUDIO > AICA\n");
+  fprintf(f, "aica_ca_clamp=%d\n", g_aica_ca_clamp_preset ? 1 : 0);
+  fprintf(f, "aica_dma_read=%d\n", g_aica_dma_read_preset ? 1 : 0);
+  fprintf(f, "aica_fast=%d\n",     g_aica_fast_preset ? 1 : 0);
+  fprintf(f, "aica_race=%d\n",     g_aica_race_preset ? 1 : 0);
+  fprintf(f, "aica_rel_cull=%d\n", g_aica_rel_cull_preset);
+
+  fprintf(f, "\n;; CORE GPU\n");
+  fprintf(f, "async_render=%d\n", g_async_render_preset ? 1 : 0);
+  fprintf(f, "render_delay=%d\n", g_render_delay_preset);
+  fprintf(f, "tmem_cache=%d\n",   g_tmem_cache_preset ? 1 : 0);
+
+  fprintf(f, "\n;; DISC/GD-ROM\n");
+  fprintf(f, "disc_bulk=%d\n",    g_disc_bulk_preset ? 1 : 0);
+  fprintf(f, "gdrom_delay=%d\n",  g_gdrom_delay);
+  fprintf(f, "gdrom_spinup=%d\n", g_gdrom_spinup_preset ? 1 : 0);
+
+  fprintf(f, "\n;; FIXES\n");
+  fprintf(f, "tex_clamp_fix=%d\n", g_tex_clamp_fix_preset ? 1 : 0);
+
+  fprintf(f, "\n;; LOGS\n");
+  fprintf(f, "debug_message=%d\n", g_debug_message ? 1 : 0);
+  fprintf(f, "debug_loop=%d\n",    g_debug_loop ? 1 : 0);
+  fprintf(f, "debug_gdrom=%d\n",   g_debug_gdrom ? 1 : 0);
+  fprintf(f, "frame_prof=%d\n",    g_frame_prof_preset);
+  fprintf(f, "ta_profile=%d\n",    g_ta_profile_preset ? 1 : 0);
+  fprintf(f, "scene_log=%d\n",     g_scene_log_preset ? 1 : 0);
+  fprintf(f, "strip_dedup=%d\n",   g_strip_dedup_preset);
+  fprintf(f, "disc_census=%d\n",   g_disc_census_preset ? 1 : 0);
+
+  fprintf(f, "\n;; HACKS\n");
+  fprintf(f, "hokuto_hack=%d\n",                 g_hokuto_hack_preset ? 1 : 0);
+  fprintf(f, "puyo_hack=%d\n",                   g_puyo_hack_preset ? 1 : 0);
+  fprintf(f, "dino_crisis_inventory_hack=%d\n",  g_dino_crisis_inventory_hack_preset ? 1 : 0);
+
+  fprintf(f, "\n;; CPU TIMING\n");
+  fprintf(f, "sh4_clock=%d\n",     g_sh4_clock_preset);
+  fprintf(f, "accuracy_int=%s\n",  cfg_name_accuracy(g_accuracy_int_preset));
+  fprintf(f, "accuracy_fpu=%s\n",  cfg_name_accuracy(g_accuracy_fpu_preset));
+}
+
+extern "C" int wii_custom_config_save(void)
+{
+  char path[640];
+  if (!custom_config_path(path, sizeof(path)))
+  {
+    printf("[cfg] No folder available for the custom config\n");
+    return -1;
+  }
+
+  FILE* f = fopen(path, "w");
+  if (!f)
+  {
+    printf("[cfg] Cannot write %s\n", path);
+    return -1;
+  }
+
+  write_custom_config(f);
+  fclose(f);
+  printf("[cfg] Saved custom config: %s\n", path);
+  return 0;
+}
+
+extern "C" int wii_custom_config_load(void)
+{
+  char path[640];
+  if (!custom_config_path(path, sizeof(path)))
+  {
+    printf("[cfg] No folder available for the custom config\n");
+    return -1;
+  }
+
+  FILE* f = fopen(path, "r");
+  if (!f)
+  {
+    printf("[cfg] No custom config at %s\n", path);
+    return -1;
+  }
+  fclose(f);
+
+  game_presets_apply_custom(path);
+
+  // The audio ring depth is the one overlay row that writes settings directly:
+  // LoadSettings() only copies g_audio_buffers_preset at boot, so push the
+  // reloaded value to the producer here (0..8; -1 means "leave it alone").
+  if (g_audio_buffers_preset >= 0 && g_audio_buffers_preset <= 8)
+    wii_audio_set_buffers(g_audio_buffers_preset);
+
+  printf("[cfg] Loaded custom config: %s\n", path);
+  return 0;
+}
+
+extern "C" int wii_custom_config_delete(void)
+{
+  char path[640];
+  if (!custom_config_path(path, sizeof(path)))
+  {
+    printf("[cfg] No folder available for the custom config\n");
+    return -1;
+  }
+
+  if (remove(path) == 0)
+  {
+    printf("[cfg] Deleted custom config: %s\n", path);
+    return 0;
+  }
+
+  printf("[cfg] No custom config to delete at %s\n", path);
+  return -1;
+}
+
 // user_controls.cfg: same lookup order as game_presets.cfg above (next to
 // the DOL first, then each device's games folder), so an existing SD
 // install picks it up without extra setup.

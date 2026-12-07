@@ -41,6 +41,15 @@ extern "C" void ccall_census_dump(double seconds, double vbs);
 // Same probe, ARM7 JIT side (plugs/vbaARM/arm7_jit.cpp): exits, cache hits, C helpers.
 void arm_jit_census_dump(double seconds);
 
+// ── INFO/STATUS overlay feed ────────────────────────────────────────────────
+// The in-game menu's INFO/STATUS page is read-only. FPS and speed are already
+// computed once a second in the stats block below; publish the last values so
+// wii/wii_ingame_menu.cpp can show them without duplicating the maths.
+static float s_ingame_fps   = 0.0f;
+static float s_ingame_speed = 0.0f;
+extern "C" float get_spg_fps(void)   { return s_ingame_fps; }
+extern "C" float get_spg_speed(void) { return s_ingame_speed; }
+
 // Host-side input poll (EXIT FIX = 3; see wii/wii_exit.cpp and
 // plugs/drkMapleDevices/drkMapleDevices.cpp ExitCombo_HostPoll()).
 //
@@ -451,6 +460,9 @@ void FASTCALL libPvr_UpdatePvr(u32 cycles)
                 }
 
                 char fpsStr[256];
+
+                s_ingame_fps   = (float)spd_fps;
+                s_ingame_speed = (float)(spd_cpu * 100.0 / 200.0);
 
                 sprintf(
                     fpsStr,
