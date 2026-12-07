@@ -1108,3 +1108,33 @@ const char *InGameMenu_GetRowDescription(int row)
     const char *desc = view_rows(s_view)[row].desc;
     return desc ? desc : "";
 }
+
+const char *InGameMenu_GetMaxDescription(void)
+{
+    if (s_view == IG_VIEW_TOP)
+        return "";
+
+    const InGameOptionRow *rows = view_rows(s_view);
+    const int count = view_row_count(s_view);
+    const char *best = "";
+    int best_len = 0;
+
+    for (int i = 0; i < count; i++)
+    {
+        const char *desc = rows[i].desc;
+        if (desc == NULL || desc[0] == '\0')
+            continue;
+
+        int len = 0;
+        while (desc[len] != '\0')
+            len++;
+
+        if (len > best_len)
+        {
+            best = desc;
+            best_len = len;
+        }
+    }
+
+    return best;
+}

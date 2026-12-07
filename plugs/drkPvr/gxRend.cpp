@@ -2018,9 +2018,10 @@ static void DrawXfbIngameMenu(void *xfb)
   // Pages longer than the screen (the 15-row top level, and HACKS/LOGS) are
   // shown through a scroll window: pick the best pitch, then compute how many
   // rows actually fit and window around the selection.
-  const char *desc = InGameMenu_GetRowDescription(selected);
-  const bool has_desc = (desc != NULL && desc[0] != '\0');
   const bool in_submenu = !InGameMenu_IsTopLevel();
+  const char *desc = InGameMenu_GetRowDescription(selected);
+  const char *max_desc = in_submenu ? InGameMenu_GetMaxDescription() : desc;
+  const bool has_desc = (desc != NULL && desc[0] != '\0');
 
   int row_pitch = 18;
   int header = 40;
@@ -2054,9 +2055,9 @@ static void DrawXfbIngameMenu(void *xfb)
   }
 
   int panel_width = 420;
-  if (has_desc)
+  if (max_desc != NULL && max_desc[0] != '\0')
   {
-    int needed = XfbTextWidth(desc) + 28;
+    int needed = XfbTextWidth(max_desc) + 28;
     if (needed > panel_width)
       panel_width = needed;
   }

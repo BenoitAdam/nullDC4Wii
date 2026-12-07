@@ -82,6 +82,7 @@ int         InGameMenu_GetRowKind(int row);
 const char *InGameMenu_GetRowLabel(int row);
 const char *InGameMenu_GetRowValue(int row);
 const char *InGameMenu_GetRowDescription(int row);
+const char *InGameMenu_GetMaxDescription(void);
 
 #ifdef __cplusplus
 }
