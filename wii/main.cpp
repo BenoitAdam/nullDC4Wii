@@ -2635,12 +2635,18 @@ static void loadGamePresets()
   printf("Game presets: none found\n");
 }
 
-// ── CONFIG page: custom settings file ───────────────────────────────────────
+// ── CONFIG page: per-game settings file ─────────────────────────────────────
 // SAVE CONFIG writes every preset the in-game overlay can change to
-// custom_config.cfg next to boot.dol (falling back to the current device's
-// games folder when the loader handed us no argv). LOAD CUSTOM replays that
-// file through the game_presets.cfg key=value parser, so the same lines work if
-// the file is copied into a real preset [section] by hand.
+// "<disc image base name>.cfg": dino_crisis.gdi saves dino_crisis.cfg. LOAD
+// CUSTOM and DELETE CUSTOM resolve the same name, so every game keeps its own
+// file. The folder is unchanged from the old single custom_config.cfg: next to
+// boot.dol, falling back to the current device's games folder when the loader
+// handed us no argv.
+//
+// The file is a normal game_presets.cfg section ([<disc base>] followed by the
+// same key=value lines), so appending it to game_presets.cfg turns those
+// settings into the game's permanent preset. LOAD CUSTOM replays it through the
+// same key=value parser used for game_presets.cfg.
 //
 // Only frame-live presets are written. Boot-only switches (fastmem, bcache,
 // dyn_ic, audio_block, arm7_jit, ...) are deliberately absent: applying them
@@ -2649,22 +2655,54 @@ static void loadGamePresets()
 // override the game's own [section] in game_presets.cfg -- so LOAD CUSTOM has
 // to be picked on the CONFIG page, which is what the menu implies.
 
-#define CUSTOM_CONFIG_NAME "custom_config.cfg"
+#define CUSTOM_CONFIG_EXT ".cfg"
 
 extern "C" int  wii_audio_get_buffers(void);
 extern "C" void wii_audio_set_buffers(int value);
 
-// Same folder precedence as loadGamePresets(): the DOL folder first, then the
-// games root of whichever device is mounted.
-static bool custom_config_path(char* out, size_t out_size)
+// Build "<dir><disc base>.cfg" for the disc image currently running
+// (selectedFilePath, set by the -game argument or the file browser).
+//
+// The base is the file name without its directory and extension, kept exactly
+// as it appears on the card (dino_crisis.gdi -> dino_crisis.cfg). No character
+// scrubbing is needed: the name already exists on this FAT volume, so it is
+// legal there too. Only the section header written inside the file gets a
+// bracket-safe copy (see write_custom_config).
+//
+// Folder precedence is the same as loadGamePresets(): the DOL folder first,
+// then the games root of whichever device is mounted. base_out receives the
+// game name used in the section header (caller-sized buffer).
+static bool custom_config_path(char* out, size_t out_size,
+                               char* base_out, size_t base_size)
 {
+  const char* disc = selectedFilePath;
+  if (!disc[0])
+    return false;
+
+  const char* name = disc;
+  const char* slash  = strrchr(disc, '/');
+  const char* bslash = strrchr(disc, '\\');
+  if (slash && bslash) name = ((slash > bslash) ? slash : bslash) + 1;
+  else if (slash)      name = slash + 1;
+  else if (bslash)     name = bslash + 1;
+
+  const char* dot = strrchr(name, '.');
+  size_t len = (dot && dot != name) ? (size_t)(dot - name) : strlen(name);
+  if (len == 0)
+    return false;
+  if (len >= base_size)
+    len = base_size - 1;   // keep the tail room for the terminator
+
+  memcpy(base_out, name, len);
+  base_out[len] = '\0';
+
   const char* dir = g_app_dir;
   if (!dir[0])
     dir = (g_storage_source == STORAGE_USB) ? g_usb_games_root : g_sd_games_root;
   if (!dir[0])
     return false;
 
-  snprintf(out, out_size, "%s%s", dir, CUSTOM_CONFIG_NAME);
+  snprintf(out, out_size, "%s%s%s", dir, base_out, CUSTOM_CONFIG_EXT);
   return true;
 }
 
@@ -2707,12 +2745,25 @@ static const char* cfg_name_frameskip(int v)
   }
 }
 
-static void write_custom_config(FILE* f)
+static void write_custom_config(FILE* f, const char* game_base)
 {
-  fprintf(f, ";; NullDC4Wii in-game CONFIG save (LOAD CUSTOM on the CONFIG page)\n");
-  fprintf(f, ";; Only frame-live presets are stored. Any line can be copied into a\n");
-  fprintf(f, ";; game_presets.cfg [section] to make it permanent for that game.\n\n");
-  fprintf(f, "[custom]\n\n");
+  // game_presets.cfg matches a [section] against the filename by case-insensitive
+  // substring, so the raw game name is the right header. Only the bracket and
+  // comment characters would cut the header short for that parser, so they
+  // become '_' here; the .cfg file keeps the raw name.
+  char section[64];   // MAX_KEYWORD_LEN in game_presets.cpp
+  size_t n = 0;
+  for (; game_base[n] && n < sizeof(section) - 1; n++)
+  {
+    const char c = game_base[n];
+    section[n] = (c == ']' || c == '[' || c == ';' || c == '<' || c == '>') ? '_' : c;
+  }
+  section[n] = '\0';
+
+  fprintf(f, ";; NullDC4Wii in-game CONFIG save for %s (CONFIG page on the overlay)\n", game_base);
+  fprintf(f, ";; Only frame-live presets are stored. This whole file is already a\n");
+  fprintf(f, ";; game_presets.cfg section: append it to make the settings permanent.\n\n");
+  fprintf(f, "[%s]\n\n", section);
 
   fprintf(f, ";; GENERAL\n");
   fprintf(f, "show_fps=%d\n",     g_show_fps_overlay ? 1 : 0);
@@ -2801,9 +2852,10 @@ static void write_custom_config(FILE* f)
 extern "C" int wii_custom_config_save(void)
 {
   char path[640];
-  if (!custom_config_path(path, sizeof(path)))
+  char base[64];   // MAX_KEYWORD_LEN in game_presets.cpp: keeps [name] valid there too
+  if (!custom_config_path(path, sizeof(path), base, sizeof(base)))
   {
-    printf("[cfg] No folder available for the custom config\n");
+    printf("[cfg] No game image selected for the custom config\n");
     return -1;
   }
 
@@ -2814,7 +2866,7 @@ extern "C" int wii_custom_config_save(void)
     return -1;
   }
 
-  write_custom_config(f);
+  write_custom_config(f, base);
   fclose(f);
   printf("[cfg] Saved custom config: %s\n", path);
   return 0;
@@ -2823,9 +2875,10 @@ extern "C" int wii_custom_config_save(void)
 extern "C" int wii_custom_config_load(void)
 {
   char path[640];
-  if (!custom_config_path(path, sizeof(path)))
+  char base[64];   // MAX_KEYWORD_LEN in game_presets.cpp: keeps [name] valid there too
+  if (!custom_config_path(path, sizeof(path), base, sizeof(base)))
   {
-    printf("[cfg] No folder available for the custom config\n");
+    printf("[cfg] No game image selected for the custom config\n");
     return -1;
   }
 
@@ -2852,9 +2905,10 @@ extern "C" int wii_custom_config_load(void)
 extern "C" int wii_custom_config_delete(void)
 {
   char path[640];
-  if (!custom_config_path(path, sizeof(path)))
+  char base[64];   // MAX_KEYWORD_LEN in game_presets.cpp: keeps [name] valid there too
+  if (!custom_config_path(path, sizeof(path), base, sizeof(base)))
   {
-    printf("[cfg] No folder available for the custom config\n");
+    printf("[cfg] No game image selected for the custom config\n");
     return -1;
   }
 

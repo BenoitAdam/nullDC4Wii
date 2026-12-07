@@ -16,8 +16,8 @@
 //     through wii_audio.cpp accessors because the boot preset is only applied
 //     once in LoadSettings().
 //   - The CONFIG page's SAVE/LOAD/DELETE actions write and replay a separate
-//     custom_config.cfg (wii/main.cpp) holding only the frame-live presets, so
-//     nothing boot-latched can be restored mid-game.
+//     per-game "<disc image name>.cfg" (wii/main.cpp) holding only the
+//     frame-live presets, so nothing boot-latched can be restored mid-game.
 
 #ifndef WII_INGAME_MENU_H
 #define WII_INGAME_MENU_H
