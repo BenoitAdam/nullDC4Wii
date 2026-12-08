@@ -203,9 +203,13 @@ static void MapButtons(u32 port, u32 wiiButtons, u32 gcButtons, u32 nunchuckButt
             kcode[port] &= ~key_CONT_X;
     }
 
-    // Start button - HOME on Wiimote, START on GameCube, PLUS or HOME on Classic Controller
+    // Start button - HOME on Wiimote, START on GameCube, PLUS on Classic
+    // Controller. Classic HOME is deliberately NOT Start any more: it is the
+    // overlay open/close toggle (see CheckExitCombination / InGameMenu_Update),
+    // and mapping it to Start too would leak a Start press into the game on the
+    // frame the menu opens.
     if (wiiButtons & WPAD_BUTTON_HOME || gcButtons & PAD_BUTTON_START
-        || classicButtons & (WPAD_CLASSIC_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_HOME))
+        || classicButtons & WPAD_CLASSIC_BUTTON_PLUS)
         kcode[port] &= ~key_CONT_START;
 
     // Shoulder buttons - MINUS=L, PLUS=R on Wiimote; L/R on GameCube; Nunchuck Z=L;
@@ -370,14 +374,21 @@ static inline void CheckExitCombination(u32 wiiButtons, u32 gcButtons, u32 class
     // GameCube only: L+R+Z exits straight away through the ordered shutdown
     // path, and Z on its own opens the overlay. (Z is otherwise unused by this
     // emulator's normal mapping -- see the DDR-select note further down for the
-    // one special layout that also reads it.) Wii Remote / Classic keep
-    // MINUS+PLUS to open the overlay, and EXIT in the menu is what finally
-    // leaves the emulator.
+    // one special layout that also reads it.)
+    //
+    // Classic Controller: HOME opens the overlay here (the guest side is the
+    // only path that runs while the menu is closed). Closing it again on a
+    // second HOME press is handled host-side in InGameMenu_Update(), where an
+    // edge-tracked toggle sees the pad while the menu is open.
+    //
+    // Wii Remote keeps MINUS+PLUS to open the overlay; EXIT in the menu is what
+    // finally leaves the emulator.
     if ((gcButtons & PAD_TRIGGER_L) && (gcButtons & PAD_TRIGGER_R) && (gcButtons & PAD_TRIGGER_Z))
         WiiExitToLoader(); // never returns
 
     if ((wiiButtons & WPAD_BUTTON_MINUS && wiiButtons & WPAD_BUTTON_PLUS) ||
         ((classicButtons & WPAD_CLASSIC_BUTTON_MINUS) && (classicButtons & WPAD_CLASSIC_BUTTON_PLUS)) ||
+        (classicButtons & WPAD_CLASSIC_BUTTON_HOME) ||
         (gcButtons & PAD_TRIGGER_Z))
     {
         InGameMenu_RequestOpen();

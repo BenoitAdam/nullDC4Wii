@@ -747,6 +747,9 @@ static bool s_prev_left = false;
 static bool s_prev_right = false;
 static bool s_prev_confirm = false;
 static bool s_prev_cancel = false;
+// Classic Controller HOME is an open/close toggle, so it needs its own edge
+// latch (separate from the open combo's hold-latch below).
+static bool s_prev_home = false;
 
 static void reset_edges(bool up, bool down, bool left, bool right,
                         bool confirm, bool cancel)
@@ -822,7 +825,19 @@ void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld)
     const bool open_combo =
         ((wiiHeld & WPAD_BUTTON_MINUS) && (wiiHeld & WPAD_BUTTON_PLUS)) ||
         ((classicHeld & WPAD_CLASSIC_BUTTON_MINUS) && (classicHeld & WPAD_CLASSIC_BUTTON_PLUS)) ||
+        (classicHeld & WPAD_CLASSIC_BUTTON_HOME) ||
         (gcHeld & PAD_TRIGGER_Z);
+
+    // Classic Controller HOME: opens the overlay when it is closed and closes
+    // it when it is open. The edge is tracked here because this runs once per
+    // host poll with every pad merged into one word, so holding HOME cannot
+    // flap the menu open and shut. (The opening press is also swallowed by
+    // s_skip_edges below, the same as any other open combo.) WPAD_CLASSIC_
+    // BUTTON_HOME is only set when a Classic Controller (or a pad mapped onto
+    // the classic set, e.g. a Sixaxis PS button) is attached.
+    const bool home_held = (classicHeld & WPAD_CLASSIC_BUTTON_HOME) != 0;
+    const bool home_edge = home_held && !s_prev_home;
+    s_prev_home = home_held;
 
     if (!open_combo)
         s_open_combo_latched = false;
@@ -882,6 +897,16 @@ void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld)
     {
         reset_edges(up, down, left, right, confirm, cancel);
         s_skip_edges = false;
+        return;
+    }
+
+    // Classic Controller HOME, second press: close the overlay. The press that
+    // opened it was consumed by s_skip_edges above, so any edge reaching here
+    // is a fresh press rather than the tail of the opening one.
+    if (home_edge)
+    {
+        close_menu();
+        reset_edges(up, down, left, right, confirm, cancel);
         return;
     }
 
