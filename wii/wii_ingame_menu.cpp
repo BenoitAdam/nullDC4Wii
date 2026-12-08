@@ -747,9 +747,10 @@ static bool s_prev_left = false;
 static bool s_prev_right = false;
 static bool s_prev_confirm = false;
 static bool s_prev_cancel = false;
-// Classic Controller HOME is an open/close toggle, so it needs its own edge
-// latch (separate from the open combo's hold-latch below).
+// Classic Controller HOME and GameCube Z are open/close toggles, so each needs
+// its own edge latch (separate from the open combo's hold-latch below).
 static bool s_prev_home = false;
+static bool s_prev_gc_z = false;
 
 static void reset_edges(bool up, bool down, bool left, bool right,
                         bool confirm, bool cancel)
@@ -839,6 +840,13 @@ void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld)
     const bool home_edge = home_held && !s_prev_home;
     s_prev_home = home_held;
 
+    // GameCube Z toggles the overlay the same way: opens when closed and closes
+    // when open. L+R+Z is the direct exit combo and is checked earlier, in
+    // CheckExitCombination(), so it never reaches this edge.
+    const bool gc_z_held = (gcHeld & PAD_TRIGGER_Z) != 0;
+    const bool gc_z_edge = gc_z_held && !s_prev_gc_z;
+    s_prev_gc_z = gc_z_held;
+
     if (!open_combo)
         s_open_combo_latched = false;
 
@@ -900,10 +908,10 @@ void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld)
         return;
     }
 
-    // Classic Controller HOME, second press: close the overlay. The press that
-    // opened it was consumed by s_skip_edges above, so any edge reaching here
-    // is a fresh press rather than the tail of the opening one.
-    if (home_edge)
+    // Classic Controller HOME / GameCube Z, second press: close the overlay.
+    // The press that opened it was consumed by s_skip_edges above, so any edge
+    // reaching here is a fresh press rather than the tail of the opening one.
+    if (home_edge || gc_z_edge)
     {
         close_menu();
         reset_edges(up, down, left, right, confirm, cancel);
