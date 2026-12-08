@@ -1136,7 +1136,7 @@ const char *InGameMenu_Title(void)
         case IG_VIEW_CPUTIMING:  return "CPU TIMING";
         case IG_VIEW_CONFIG:     return s_config_status[0] ? s_config_status : "CONFIG";
         case IG_VIEW_INFO:       return "INFO/STATUS";
-        default:                 return "GAME MENU";
+        default:                 return "GAME MENU (alpha 0.806)";
     }
 }
 
