@@ -54,6 +54,19 @@ void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld);
 // CONTINUE cannot instantly reopen the menu.
 void InGameMenu_RequestOpen(void);
 
+// SYSTEM page: synthesise the Dreamcast A+B+X+Y+Start pad combination on
+// player 1 `presses` times (1 = soft reset to the game title, 2 = reset back to
+// the BIOS). The combo is emitted from the Maple input path; see
+// InGameMenu_GetInjectedKcode(). Safe to call with the overlay open.
+void InGameMenu_RequestSoftReset(int presses);
+
+// Called from MapleConfigMap::GetInput() once per main-controller poll. While a
+// soft-reset combo is being emitted it writes the full active-low kcode mask to
+// *kc and returns 1 (the caller must use it verbatim, overriding real input, so
+// the release gap is a true release); returns 0 otherwise. Only port 0 (player
+// 1) is driven.
+int InGameMenu_GetInjectedKcode(int port, u16 *kc);
+
 // True only while the panel is actually drawn. Used by the renderer.
 int InGameMenu_IsOpen(void);
 int InGameMenu_GetSelection(void); // legacy top-level CONTINUE/EXIT

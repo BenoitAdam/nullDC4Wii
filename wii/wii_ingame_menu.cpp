@@ -16,6 +16,7 @@
 #include "wii/wii_exit.h"
 #include <stdio.h>   // snprintf for the numeric CANVAS WIDTH value
 #include <string.h>  // strcmp for the INFO/STATUS row selector
+#include "plugs/drkMapleDevices/dc_pad_bits.h" // key_CONT_* for the soft-reset combo
 
 // Presets owned by wii/main.cpp. These have external C++ linkage there (the
 // boot options menu cycles them directly), so the overlay can write them too.
@@ -341,6 +342,19 @@ static const InGameOptionRow kConfigRows[] =
     { "DELETE CUSTOM", NULL, -5, NULL, "DELETE SAVED CUSTOM PRESETS" },
 };
 
+// Page 14 (SYSTEM) console control actions. Both synthesise the Dreamcast
+// A+B+X+Y+Start pad combination on player 1: once for "return to the game's
+// title" (most games/BIOS interpret a single press as a soft reset to the game
+// title screen), twice in quick succession to fall all the way back to the
+// BIOS menu. Implementing them as a real pad combo rather than a host-side
+// reset keeps the SH4/PVR in charge of what the soft reset actually does, so
+// it stays a mirror of what holding the buttons on a real controller does.
+static const InGameOptionRow kSystemRows[] =
+{
+    { "RETURN TO TITLE", NULL, -5, NULL, "SOFT RESET TO GAME TITLE" },
+    { "EXIT TO BIOS",    NULL, -5, NULL, "RESET TWICE BACK TO DC BIOS" },
+};
+
 // Page 13 (INFO/STATUS) read-only. Values are computed in option_label().
 static const InGameOptionRow kInfoRows[] =
 {
@@ -367,6 +381,7 @@ static const InGameOptionRow kInfoRows[] =
 #define IG_VIEW_CPUTIMING  12
 #define IG_VIEW_CONFIG     13
 #define IG_VIEW_INFO       14
+#define IG_VIEW_SYSTEM     15
 
 #define IG_TOP_CONTINUE   0
 #define IG_TOP_GENERAL    1
@@ -382,14 +397,15 @@ static const InGameOptionRow kInfoRows[] =
 #define IG_TOP_CPUTIMING  11
 #define IG_TOP_CONFIG     12
 #define IG_TOP_INFO       13
-#define IG_TOP_EXIT       14
-#define IG_TOP_COUNT      15
+#define IG_TOP_SYSTEM     14
+#define IG_TOP_EXIT       15
+#define IG_TOP_COUNT      16
 
 static const char *const kTopLabels[IG_TOP_COUNT] =
 {
     "CONTINUE", "GENERAL", "GRAPHICS", "DEPTH", "WIDTH/SCALE", "AUDIO",
     "CORE GPU", "DISC/GD-ROM", "FIXES", "LOGS", "HACKS", "CPU TIMING",
-    "CONFIG", "INFO/STATUS", "EXIT"
+    "CONFIG", "INFO/STATUS", "SYSTEM", "EXIT"
 };
 static const int kTopKinds[IG_TOP_COUNT] =
 {
@@ -400,7 +416,7 @@ static const int kTopKinds[IG_TOP_COUNT] =
     INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_SUBMENU,
     INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_SUBMENU,
     INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_SUBMENU,
-    INGAME_MENU_ROW_ACTION
+    INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_ACTION
 };
 
 static const InGameOptionRow *view_rows(int view)
@@ -421,6 +437,7 @@ static const InGameOptionRow *view_rows(int view)
         case IG_VIEW_CPUTIMING:  return kCpuTimingRows;
         case IG_VIEW_CONFIG:     return kConfigRows;
         case IG_VIEW_INFO:       return kInfoRows;
+        case IG_VIEW_SYSTEM:     return kSystemRows;
         default:                 return NULL;
     }
 }
@@ -457,6 +474,8 @@ static int view_row_count(int view)
             return (int)(sizeof(kConfigRows) / sizeof(kConfigRows[0]));
         case IG_VIEW_INFO:
             return (int)(sizeof(kInfoRows) / sizeof(kInfoRows[0]));
+        case IG_VIEW_SYSTEM:
+            return (int)(sizeof(kSystemRows) / sizeof(kSystemRows[0]));
         default:
             return IG_TOP_COUNT;
     }
@@ -785,6 +804,70 @@ static void close_menu(void)
     s_release_holdoff = true;
 }
 
+// ── Dreamcast soft-reset combo injection ────────────────────────────────────
+// "RETURN TO TITLE" / "EXIT TO BIOS" synthesise the real pad combination
+// A+B+X+Y+Start on player 1 rather than calling a host reset. The combo is
+// driven from MapleConfigMap::GetInput() (dc/maple/maple_cfg.cpp), which calls
+// InGameMenu_GetInjectedKcode() once per main-controller poll and applies the
+// returned active-low mask on top of the neutral/real pad. Timing is measured
+// in controller polls, not host frames, so it follows exactly the rate at which
+// the game samples the pad.
+//
+// One "press" is HOLD polls with the buttons down followed by GAP polls with
+// everything released, so two presses are separated by a real release. The
+// release gap is also forced (all buttons up), which keeps a held real button
+// from bleeding into the combo. Roughly 0.25 s each way at 60 samples/s.
+#define SR_HOLD_POLLS 16
+#define SR_GAP_POLLS  12
+
+static int s_sr_presses = 0;  // presses still to emit (0 = idle)
+static int s_sr_elapsed = 0;  // polls elapsed in the current hold+gap cycle
+
+void InGameMenu_RequestSoftReset(int presses)
+{
+    if (presses < 1)
+        presses = 1;
+
+    s_sr_presses = presses;
+    s_sr_elapsed = 0;
+}
+
+int InGameMenu_GetInjectedKcode(int port, u16 *kc)
+{
+    if (port != 0 || s_sr_presses <= 0 || kc == NULL)
+        return 0;
+
+    // HOLD polls pressed, GAP polls released; the whole cycle is one press.
+    const bool pressed = (s_sr_elapsed < SR_HOLD_POLLS);
+
+    if (pressed)
+        *kc = (u16)~(key_CONT_A | key_CONT_B | key_CONT_X | key_CONT_Y | key_CONT_START);
+    else
+        *kc = 0xFFFF; // all released between the two presses
+
+    if (++s_sr_elapsed >= SR_HOLD_POLLS + SR_GAP_POLLS)
+    {
+        s_sr_elapsed = 0;
+        s_sr_presses--;
+    }
+
+    return 1;
+}
+
+// SYSTEM page: both rows fire the pad combo then close the overlay so the
+// player can watch the reset happen. One press = game title, two = BIOS.
+static void run_system_action(int row)
+{
+    switch (row)
+    {
+        case 0: InGameMenu_RequestSoftReset(1); break; // RETURN TO TITLE
+        case 1: InGameMenu_RequestSoftReset(2); break; // EXIT TO BIOS
+        default: return;
+    }
+
+    close_menu();
+}
+
 // Enter a submenu from the current one, remembering where to return on B.
 static void enter_view(int view)
 {
@@ -1001,6 +1084,10 @@ void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld)
                     enter_view(IG_VIEW_INFO);
                     break;
 
+                case IG_TOP_SYSTEM:
+                    enter_view(IG_VIEW_SYSTEM);
+                    break;
+
                 case IG_TOP_EXIT:
                 default:
                     s_open = false;
@@ -1015,8 +1102,13 @@ void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld)
 
             if (row->count == -4) // "AICA >" row: open the nested submenu
                 enter_view(IG_VIEW_AICA);
-            else if (row->count == -5) // action row (CONFIG)
-                run_config_action(s_sel);
+            else if (row->count == -5) // action row (CONFIG / SYSTEM)
+            {
+                if (s_view == IG_VIEW_SYSTEM)
+                    run_system_action(s_sel);
+                else
+                    run_config_action(s_sel);
+            }
             else if (row->count == -6) // read-only INFO/STATUS row: nothing to do
                 ;
             else
@@ -1086,6 +1178,7 @@ const char *InGameMenu_Title(void)
         case IG_VIEW_CPUTIMING:  return "CPU TIMING";
         case IG_VIEW_CONFIG:     return s_config_status[0] ? s_config_status : "CONFIG";
         case IG_VIEW_INFO:       return "INFO/STATUS";
+        case IG_VIEW_SYSTEM:     return "SYSTEM";
         default:                 return "GAME MENU";
     }
 }

@@ -77,6 +77,14 @@ struct MapleConfigMap : IMapleConfigMap
 		if (!dev)
 			return;
 
+		// Soft-reset combos from the overlay SYSTEM page. Advancing the combo
+		// here, once per main-controller poll, keeps it in step with exactly
+		// how often the guest samples the pad. Only player 1 (bus 0) is driven.
+		u16  inject    = 0xFFFF;
+		bool injecting = false;
+		if (dev->bus_port == 5 && dev->bus_id == 0)
+			injecting = InGameMenu_GetInjectedKcode(dev->bus_id, &inject) != 0;
+
 		// The in-game overlay owns the pad while it is open (or while the
 		// button that closed it is still held): report a neutral controller so
 		// menu navigation never leaks into the game. The keyboard path
@@ -95,6 +103,11 @@ struct MapleConfigMap : IMapleConfigMap
 			// triggers = 0 (released). Assign rather than zeroing the fields,
 			// because 0 on an axis is full deflection, not centered.
 			*pjs = PlainJoystickState();
+
+			// A soft-reset injection must still reach the game even though the
+			// menu/hold-off would otherwise neutralise the pad.
+			if (injecting)
+				pjs->kcode = inject | 0xF901;
 			return;
 		}
 
@@ -108,6 +121,11 @@ struct MapleConfigMap : IMapleConfigMap
 		// Maple protocol. OR them in so they always read as "not pressed".
 		// Bit layout: F901 = 1111 1001 0000 0001
 		pjs->kcode = kcode[dev->bus_id] | 0xF901;
+
+		// While the soft-reset combo runs, use the injected mask verbatim so
+		// the release gap is a true release (no held real button leaks in).
+		if (injecting)
+			pjs->kcode = inject | 0xF901;
 
 		pjs->joy[PJAI_X1] = SignedToByte(joyx[dev->bus_id]);
 		pjs->joy[PJAI_Y1] = SignedToByte(joyy[dev->bus_id]);
