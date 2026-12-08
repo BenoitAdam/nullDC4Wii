@@ -822,7 +822,7 @@ void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld)
     const bool open_combo =
         ((wiiHeld & WPAD_BUTTON_MINUS) && (wiiHeld & WPAD_BUTTON_PLUS)) ||
         ((classicHeld & WPAD_CLASSIC_BUTTON_MINUS) && (classicHeld & WPAD_CLASSIC_BUTTON_PLUS)) ||
-        ((gcHeld & PAD_TRIGGER_L) && (gcHeld & PAD_TRIGGER_R) && (gcHeld & PAD_TRIGGER_Z));
+        (gcHeld & PAD_TRIGGER_Z);
 
     if (!open_combo)
         s_open_combo_latched = false;

@@ -360,18 +360,25 @@ static void MapTriggers(u32 port, u32 wiiButtons, u32 gcButtons, u32 nunchuckBut
 }
 
 /**
- * Checks for the menu-opening combination.
+ * Checks for the exit and menu-opening combinations.
  * @param wiiButtons Wii Remote button state
  * @param gcButtons GameCube controller button state
  * @param classicButtons Classic Controller button state (0 if not attached)
  */
 static inline void CheckExitCombination(u32 wiiButtons, u32 gcButtons, u32 classicButtons)
 {
-    // Open the overlay on: MINUS+PLUS (Wiimote or Classic) or R+L+Z (GameCube).
-    // EXIT in the menu is what finally leaves the emulator.
+    // GameCube only: L+R+Z exits straight away through the ordered shutdown
+    // path, and Z on its own opens the overlay. (Z is otherwise unused by this
+    // emulator's normal mapping -- see the DDR-select note further down for the
+    // one special layout that also reads it.) Wii Remote / Classic keep
+    // MINUS+PLUS to open the overlay, and EXIT in the menu is what finally
+    // leaves the emulator.
+    if ((gcButtons & PAD_TRIGGER_L) && (gcButtons & PAD_TRIGGER_R) && (gcButtons & PAD_TRIGGER_Z))
+        WiiExitToLoader(); // never returns
+
     if ((wiiButtons & WPAD_BUTTON_MINUS && wiiButtons & WPAD_BUTTON_PLUS) ||
         ((classicButtons & WPAD_CLASSIC_BUTTON_MINUS) && (classicButtons & WPAD_CLASSIC_BUTTON_PLUS)) ||
-        (gcButtons & PAD_TRIGGER_R && gcButtons & PAD_TRIGGER_L && gcButtons & PAD_TRIGGER_Z))
+        (gcButtons & PAD_TRIGGER_Z))
     {
         InGameMenu_RequestOpen();
     }
