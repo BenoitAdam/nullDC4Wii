@@ -41,6 +41,19 @@ extern int g_fixed_depth_preset;
 extern int g_far_clamp_preset;
 extern int g_hud_pass_preset;
 
+// Visual-fix / draw-order presets, same globals the boot options menu writes.
+// gxRend.cpp re-reads them once per frame (or per texture bind), so they are
+// frame-live. GRAPHICS (the texture filter) is the one exception: the filter is
+// baked into each texture object at decode time, so gxRend.cpp re-applies it and
+// drops the texture cache when this global changes (see tex_frame_reset()).
+extern int g_graphism_preset;
+extern int g_ppz_write_preset;
+extern int g_offset_color_preset;
+extern int g_seam_fix_preset;
+extern int g_layer_sort_preset;
+extern int g_list_order_preset;
+extern int g_blend_fps_boost_preset;
+
 extern int g_x_scaler_preset;
 extern int g_y_scaler_preset;
 extern int g_h_scaler_preset;
@@ -124,9 +137,10 @@ static const char *const kFrameskip[]   = { "0", "1", "2", "AUTO", "AUTO MAX" };
 static const char *const kRatio[]       = { "ORIGINAL", "FULLSCREEN", "AUTO" };
 static const char *const kRenderToTex[] = { "OFF", "ON", "OVERLAY", "KEEP LIST" };
 static const char *const kSplitScreen[] = { "OFF", "TILE CLIP", "MULTI", "BOTH" };
-static const char *const kFixedDepth[]  = { "DYNAMIC", "WIDE", "TIGHT" };
-static const char *const kDepthClip[]   = { "LEGACY", "MARGIN", "NOCLIP" };
+static const char *const kFixedDepth[]  = { "DYNAMIC (0)", "WIDE (1)", "TIGHT (2)" };
+static const char *const kDepthClip[]   = { "LEGACY (OFF)", "MARGIN (WII)", "NOCLIP (DOLPHIN)" };
 static const char *const kHudPass[]     = { "OFF", "OVERLAY", "PROTECT" };
+static const char *const kGraphicsFilter[] = { "LOW", "NORMAL" };
 
 // CORE GPU / DISC / LOGS / CPU TIMING values.
 static const char *const kRenderDelay[] = { "OFF", "HW-LIKE", "FLYCAST" };
@@ -186,21 +200,27 @@ static const InGameOptionRow kGeneralRows[] =
     { "RATIO",         &g_ratio_preset,          3, kRatio,    "SCREEN ASPECT RATIO" },
 };
 
-// Page 2 (GRAPHICS) tier-2 visual fixes. TEXTURE CACHE moved here from GENERAL
-// and sits first, followed by VQ CMPR, because the two interact: VQ CMPR only
+// Page 2 (GRAPHICS) tier-2 visual fixes. GRAPHICS (the LOW/NORMAL texture
+// filter) leads, then TEXTURE CACHE and VQ CMPR, which interact: VQ CMPR only
 // pays off with the address-sized VERY FAST PLUS cache.
 static const InGameOptionRow kGraphicsRows[] =
 {
+    { "GRAPHICS",       &g_graphism_preset,          2, kGraphicsFilter,"TEXTURE FILTER. LOW=POINT NORMAL=LINEAR" },
     { "TEXTURE CACHE",  &g_texture_cache_preset,     0, NULL,        "HUGE FPS IMPACT. FULL AFTER CACHE/LEVEL RELOAD" },
     { "VQ CMPR",        &g_vq_cmpr_preset,           2, kOffOn,      "FIX VQ GLITCHES. FULL AFTER CACHE/LEVEL RELOAD" },
     { "BLEND MODE",     &g_blend_mode_preset,        2, kOffOn,      "ON FOR RESIDENT EVIL 3" },
+    { "FPS BOOST",      &g_blend_fps_boost_preset,   2, kOffOn,      "FASTER W/ BLEND MODE, WRONG ALPHA" },
     { "PUNCH THROUGH",  &g_punch_through_preset,     2, kOffOn,      "PT LIST ALPHA TEST" },
     { "TRANS SORT",     &g_trans_sort_preset,        2, kOffOn,      "TRANSLUCENT POLYS / NO FLICKERS" },
+    { "LAYER SORT",     &g_layer_sort_preset,        2, kOffOn,      "2D SCENES DRAWN AT ONE DEPTH" },
+    { "LIST ORDER",     &g_list_order_preset,        2, kOffOn,      "OPAQUE LIST FIRST (PUYO PUYO)" },
     { "RENDER TO TEX",  &g_render_to_texture_preset, 4, kRenderToTex,"MIRRORS/TV SCREENS/SCOPE" },
     { "SPLIT SCREEN",   &g_split_screen_preset,      4, kSplitScreen,"FOR 2P/3P/4P. OFF IF JUST 1P" },
     { "VERTEX COLOR",   &g_vertex_color_preset,      2, kOffOn,      "CRAZY TAXI ARROW OR JSR LOGO" },
     { "SPRITE COLOR",   &g_sprite_color_preset,      2, kOffOn,      "SPRITE BASECOL. OFF = ALWAYS WHITE" },
+    { "OFFSET COLOR",   &g_offset_color_preset,      2, kOffOn,      "SPECULAR. OFF FIXES WHITE TEXTURES" },
     { "FOG",            &g_fog_preset,               2, kOffOn,      "DISTANCE HAZE (RACERS/OUTDOORS)" },
+    { "SEAM FIX",       &g_seam_fix_preset,          2, kOffOn,      "HALF-TEXEL INSET, KILLS 2D SEAMS" },
 };
 
 // Page 3 (DEPTH) tier-2 visual fixes. AUTOSORT is deliberately absent: its
@@ -213,6 +233,7 @@ static const InGameOptionRow kDepthRows[] =
     { "FIXED DEPTH",   &g_fixed_depth_preset,   3, kFixedDepth,"FIXED NEAR/FAR PLANES. Z-FIGHTING" },
     { "FAR CLAMP",     &g_far_clamp_preset,     2, kOffOn,    "FAR SCENERY DEPTH ORDER" },
     { "HUD PASS",      &g_hud_pass_preset,      3, kHudPass,  "HUD BACK W/ FIXED DEPTH=TIGHT" },
+    { "PPZ WRITE",     &g_ppz_write_preset,     2, kOffOn,    "OFF FIXES BLACK REMANENCE" },
 };
 
 // Page 4 (WIDTH/SCALE) framing controls. All are re-read while the video mode

@@ -2966,6 +2966,7 @@ static INLINE u32 stride_fingerprint(u32 base, u32 h, u32 pitch)
 
 static int s_last_cache_preset = -1;
 static int s_last_fmv_format   = -1;
+static int s_last_graphism     = -1;
 
 static void p4_render_tick(); // [P4] palette-texture census window, defined above SetTextureParams()
 
@@ -2995,6 +2996,21 @@ static void tex_frame_reset()
     if (ff != s_last_fmv_format)
     {
       s_last_fmv_format = ff;
+      fast_cache_reset();
+    }
+  }
+  // GRAPHICS (LOW/NORMAL) is the texture filter, which GX_InitTexObjLOD() bakes
+  // into each texture object when it is decoded -- not on every bind. Changing
+  // it from the in-game menu therefore needs ApplyGraphismPreset() to refresh
+  // min_filt/mag_filt AND a cache drop, so already-decoded textures are rebuilt
+  // with the new filter instead of keeping the old one forever. Fires once, on
+  // the frame the value changes; every other video preset re-applies it at init.
+  {
+    int gp = get_graphism_preset();
+    if (gp != s_last_graphism)
+    {
+      s_last_graphism = gp;
+      ApplyGraphismPreset();
       fast_cache_reset();
     }
   }

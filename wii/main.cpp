@@ -2757,6 +2757,12 @@ static const char* cfg_name_frameskip(int v)
   }
 }
 
+// graphics is the texture filter only: low = GX_NEAR, normal = GX_LINEAR.
+static const char* cfg_name_graphics(int v)
+{
+  return v == 0 ? "low" : "normal";
+}
+
 static void write_custom_config(FILE* f, const char* game_base)
 {
   // game_presets.cfg matches a [section] against the filename by case-insensitive
@@ -2784,16 +2790,22 @@ static void write_custom_config(FILE* f, const char* game_base)
   fprintf(f, "ratio=%s\n",        cfg_name_ratio(g_ratio_preset));
 
   fprintf(f, "\n;; GRAPHICS\n");
+  fprintf(f, "graphics=%s\n",          cfg_name_graphics(g_graphism_preset));
   fprintf(f, "tex_cache=%s\n",         cfg_name_tex_cache(g_texture_cache_preset));
   fprintf(f, "vq_cmpr=%d\n",           g_vq_cmpr_preset ? 1 : 0);
   fprintf(f, "blend_mode=%d\n",        g_blend_mode_preset ? 1 : 0);
+  fprintf(f, "fps_boost=%d\n",         g_blend_fps_boost_preset ? 1 : 0);
   fprintf(f, "punch_through=%d\n",     g_punch_through_preset ? 1 : 0);
   fprintf(f, "trans_sort=%d\n",        g_trans_sort_preset ? 1 : 0);
+  fprintf(f, "layer_sort=%d\n",        g_layer_sort_preset ? 1 : 0);
+  fprintf(f, "list_order=%d\n",        g_list_order_preset ? 1 : 0);
   fprintf(f, "render_to_texture=%d\n", g_render_to_texture_preset);
   fprintf(f, "split_screen=%d\n",      g_split_screen_preset);
   fprintf(f, "vertex_color=%d\n",      g_vertex_color_preset ? 1 : 0);
   fprintf(f, "sprite_color=%d\n",      g_sprite_color_preset ? 1 : 0);
+  fprintf(f, "offset_color=%d\n",      g_offset_color_preset ? 1 : 0);
   fprintf(f, "fog=%d\n",               g_fog_preset ? 1 : 0);
+  fprintf(f, "seam_fix=%d\n",          g_seam_fix_preset ? 1 : 0);
 
   fprintf(f, "\n;; DEPTH\n");
   fprintf(f, "legacy_depth=%d\n", g_legacy_depth_preset ? 1 : 0);
@@ -2801,6 +2813,7 @@ static void write_custom_config(FILE* f, const char* game_base)
   fprintf(f, "fixed_depth=%d\n",  g_fixed_depth_preset);
   fprintf(f, "far_clamp=%d\n",    g_far_clamp_preset ? 1 : 0);
   fprintf(f, "hud_pass=%d\n",     g_hud_pass_preset);
+  fprintf(f, "ppz_write=%d\n",    g_ppz_write_preset ? 1 : 0);
 
   fprintf(f, "\n;; WIDTH/SCALE\n");
   fprintf(f, "x_scaler=%d\n",     g_x_scaler_preset ? 1 : 0);
