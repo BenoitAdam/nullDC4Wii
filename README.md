@@ -194,6 +194,17 @@ If everything is correct, in the option menu, you should see something like this
 
 For every available key, see the comments in `apps/discs/game_presets.cfg`. To find the best settings for a game, see [Creating the optimal Preset](CONTRIBUTING.md#creating-the-optimal-preset-).
 
+### In-Game Overlay Menu
+
+You can now change some settings directly in-game !! This could help you fine-tunning your preset ! You can even save/load the settings, it will be saved with the same name of your cdi/gdi file (example : dino_crisis.cfg)
+
+<img width="780" height="519" alt="image" src="https://github.com/user-attachments/assets/a8bcda2f-0265-4888-8f07-177c1abad9c8" />
+
+
+**Wiimote escape Button combination (-/+)** will open a menu with basic configuration 
+
+**Gamecube Z button** & **Classic controller HOME** will also open this menu
+
 ## Frequently Asked Question (FAQ)
 
 ### My SD Card isn't recognized
