@@ -921,7 +921,8 @@
                                 back-to-front (painter's algorithm) before
                                 drawing, fixing wrong overlaps in alpha-heavy
                                 scenes, at some CPU cost per frame;
-                                off (default, legacy) draws in submission order.
+                                on (default) sorts back-to-front, off is the
+                                legacy submission-order draw.
         autosort=2          <- 0..4, REAL per-pixel PVR autosort via GX depth
                                 peeling (see gxRend.cpp AUTOSORT()). The value
                                 is the max number of translucent depth LAYERS
