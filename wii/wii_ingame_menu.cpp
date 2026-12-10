@@ -386,7 +386,7 @@ static const char *const kTopLabels[IG_TOP_COUNT] =
 {
     "CONTINUE", "GENERAL", "GRAPHICS", "DEPTH", "WIDTH/SCALE", "AUDIO",
     "CORE GPU", "DISC/GD-ROM", "LOGS", "HACKS", "CPU TIMING",
-    "CONFIG", "INFO/STATUS", "RETURN TO TITLE", "EXIT TO BIOS", "EXIT"
+    "CONFIG", "INFO/STATUS", "RETURN TO GAME TITLE (SOFT RESET)", "EXIT TO BIOS", "EXIT"
 };
 static const int kTopKinds[IG_TOP_COUNT] =
 {
