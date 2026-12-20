@@ -52,6 +52,7 @@
 #include "dc\sh4\sh4_registers.h"
 #include "dc\sh4\ccn.h"
 #include "dc\sh4\rec_v2\ngen.h"
+#include "dc\sh4\rec_v2\game_hooks.h"	// MvC2 module-cache fact (JIT_SBP mode 3)
 #include "dc\mem\sh4_mem.h"
 #include "dc\mem\sh4_internal_reg.h"	// sq_both — fastmem SQ trampoline fast path
 #include "dc/sh4/rec_v2/ccall_census.h"	// C call-out census (JIT_CCALLS preset)
@@ -112,6 +113,7 @@ extern "C" int get_fpu_pin_preset();	// main.cpp: 0=off (default), 1=pin fr[0..1
 extern "C" int get_jit_align_preset();	// main.cpp: 0=off (default), 1=32-byte-align block entries
 extern "C" int get_ifb_flush_preset();	// main.cpp: 0=off (default, full bracket), 1=selective
 extern "C" int get_ifb_probe_preset();	// main.cpp: 0=off (default), 1=count ifb sites per opcode
+extern "C" int get_jit_sbp_preset();	// main.cpp: 0=off, 1=known, 2=all RAM, 3=MvC2 module reload check
 
 // ppc_li: Loads a 32-bit immediate value into a PowerPC register.
 void ppc_li(u32 D,u32 imm)
@@ -342,6 +344,13 @@ void ngen_Begin(DecodedBlock* block,bool force_checks)
 	// is what catches a replacement sharing a prologue but diverging later,
 	// which is the normal case for two modules of the same engine.
 	//
+	// jit_sbp=3 (the Wii U "Reloaded code check") goes further for MvC2's
+	// module cache: its character modules share BOTH the prologue and the
+	// tail, so head+tail still passes when a new round reloads a different
+	// module at the same address (symptom: the AI stops moving in match 2).
+	// Those blocks compare every instruction instead. The cost is paid only
+	// at compile time, and only for the few blocks in that range.
+	//
 	// Emitted BEFORE the cycle decrement so a stale block never bills cycles.
 	// rarg0/rarg1 are scratch at block entry (rarg0 is next_pc, which the
 	// cycle-underflow path below overwrites anyway), so both are free here.
@@ -351,9 +360,50 @@ void ngen_Begin(DecodedBlock* block,bool force_checks)
 		const u32 code_sz = block->sh4_code_size ? block->sh4_code_size : 2;
 		u8* ptr = GetMemPtr(block->start, code_sz);
 
+		// Wii U's "Reloaded code check": compare every instruction of an MvC2
+		// module-cache block (jit_sbp=3). RAM holds words natively, so an
+		// aligned word is two SH4 instructions and a lone halfword at either
+		// end sits at addr^2. The xoris+cmpli pair checks both halfwords of a
+		// word with one compare.
+		if (ptr && get_jit_sbp_preset() == 3 &&
+		    game_hook_module_cache(block->start) && code_sz <= 4096)
+		{
+			static ppc_label* fails[2048 + 2];
+			u32 n = 0;
+			const u32 base = (u32)ptr & ~3u;
+			const u32 end  = (u32)ptr + code_sz;
+			ppc_li(ppc_rarg0, base);
+			for (u32 a = (u32)ptr; a < end; )
+			{
+				if ((a & 2) || (end - a) < 4)
+				{
+					const u32 w = a ^ 2;
+					ppc_lhz(ppc_rarg1, ppc_rarg0, w - base);
+					ppc_cmpli(ppc_cr0, ppc_rarg1, *(const u16*)w, 0);
+					a += 2;
+				}
+				else
+				{
+					const u32 v = *(const u32*)a;
+					ppc_lwz(ppc_rarg1, ppc_rarg0, a - base);
+					ppc_xoris(ppc_rarg1, ppc_rarg1, v >> 16);
+					ppc_cmpli(ppc_cr0, ppc_rarg1, v & 0xFFFF, 0);
+					a += 4;
+				}
+				fails[n++] = ppc_CreateLabel();
+				ppc_bcx(BO_FALSE, BI_CR0_EQ, 0, 0, 0);	// bne -> fail
+			}
+			ppc_label* all_ok = ppc_CreateLabel();
+			ppc_bcx(BO_ALWAYS, BI_CR0_LT, 0, 0, 0);		// b all_ok
+			for (u32 i = 0; i < n; i++)
+				fails[i]->MarkLabel();
+			ppc_li(ppc_rarg0, block->start);			// rdv_BlockCheckFail(pc)
+			ppc_jump(ngen_BlockCheckFail_stub);
+			all_ok->MarkLabel();
+		}
 		// DoCheck already probed this, but the mapping is the thing that makes
 		// the compare safe — never emit a load we cannot justify.
-		if (ptr)
+		else if (ptr)
 		{
 			// Only worth a second compare when the block is longer than one
 			// instruction; otherwise the tail IS the head.

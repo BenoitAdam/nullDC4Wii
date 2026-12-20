@@ -48,6 +48,7 @@
 #include "blockmanager.h"
 #include "ngen.h"
 #include "decoder.h"
+#include "game_hooks.h" // game-specific self-modifying/module-cache facts
 #include "plugs/drkPvr/frame_prof.h" // FRAME_PROF: jit bucket + clear count
 
 #ifndef HOST_NO_REC
@@ -283,6 +284,12 @@ void AnalyseBlock(DecodedBlock* blk);
 //   0 = off      — no guards at all (legacy behaviour, zero protection)
 //   1 = known    — guard only the addresses known to self-modify (default)
 //   2 = all RAM  — guard every block that lives in RAM (slow, for diagnosis)
+//   3 = modules  — as 1, plus MvC2's module cache 0CE30000..0CE5FFFF, whose
+//                  blocks get EVERY instruction compared in ngen_Begin (the
+//                  game reloads different character modules at the same six
+//                  addresses, and they share head/tail instructions, so the
+//                  head+tail compare used by 2 still runs stale translations).
+//                  This is the Wii U "Reloaded code check" option.
 //
 // Note the GetMemPtr(pc, len) probe: a block straddling the end of a mapped
 // region has no contiguous host pointer to compare against, so it must not be
@@ -301,22 +308,15 @@ static bool DoCheck(u32 pc, u32 len)
 	if (!IsOnRam(pc))
 		return false;
 
-	if (mode >= 2)
+	if (mode == 2)
 		return true;
 
-	switch (pc & 0xFFFFFF)
-	{
-		// DOA2LE
-		case 0x3DAFC6:
-		case 0x3C83F8:
-		// Shenmue 2
-		case 0x348000:
-		// Shenmue
-		case 0x41860E:
-			return true;
-		default:
-			return false;
-	}
+	// Mode 3 adds MvC2's character-module cache on top of the known
+	// self-modifying addresses. See game_hooks.cpp for the address facts.
+	if (mode == 3 && game_hook_module_cache(pc))
+		return true;
+
+	return game_hook_smc_known(pc);
 }
 
 // ============================================================================

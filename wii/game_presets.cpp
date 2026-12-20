@@ -231,18 +231,25 @@
                                patch then breaks that block: a freeze that comes
                                and goes with code layout. Off still logs each
                                stale site as [LINK] in /ndclog.txt. Default on.
-        jit_sbp=1           <- 0/1/2, JIT_SBP (Stale Block Protection). Gates
+        jit_sbp=1           <- 0/1/2/3, JIT_SBP (Stale Block Protection). Gates
                                 all three defenses against executing stale or
                                 self-modified translations (see
                                 dc/sh4/rec_v2/driver.cpp): the boot-entry cache
                                 flush at 0x..08300 / 0x..10000 (IP.BIN -> game
                                 binary transition), the runtime block-check
-                                guard (a source-byte compare emitted at each
+                                guard (a source compare emitted at each
                                 guarded block's entry), and the full cache
                                 clear on a guard failure. 1 guards the
                                 addresses known to self-modify (DOA2LE, Shenmue
                                 1/2); 2 guards every RAM block, which is slow
-                                but catches unknown cases. Default 1 (known).
+                                but catches unknown cases. 3 is the Wii U
+                                "Reloaded code check": as 1, plus Marvel vs
+                                Capcom 2's character-module cache at
+                                0CE30000..0CE5FFFF, where every instruction of
+                                a guarded block is compared (head+tail alone
+                                passes when a new round reloads a different
+                                module at the same address, leaving the AI
+                                frozen in match 2). Default 1 (known).
                                 0 reproduces the legacy zero-protection
                                 behavior, for A/B comparison only.
         dma_fix=on          <- on/off, bundles the ch2/PVR/Sort/AICA-G2 DMA

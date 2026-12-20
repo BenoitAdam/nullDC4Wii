@@ -750,10 +750,13 @@ extern "C" {
 // against executing stale/self-modified translations (see
 // dc/sh4/rec_v2/driver.cpp): the boot-entry cache flush at 0x..08300 /
 // 0x..10000, the runtime block-check guard emitted at each guarded block's
-// entry (a source-byte compare; a mismatch drops the stale translation and
+// entry (a source compare; a mismatch drops the stale translation and
 // recompiles via rdv_BlockCheckFail), and the full cache clear on a guard
 // failure. 0=off (legacy, zero protection), 1=known self-modifying addresses
-// (default), 2=every RAM block (slow — diagnosis only).
+// (default), 2=every RAM block (slow — diagnosis only), 3=Wii U's "Reloaded
+// code check": mode 1 plus MvC2's module cache, with every instruction of
+// those blocks compared (head+tail alone passes on a reloaded character
+// module — the match-2 frozen-AI bug).
 int g_jit_sbp_preset = 1;
 
 extern "C" {
@@ -5115,6 +5118,7 @@ bool displayOptionsMenu()
       case 0: printf("[< OFF               >]"); break;
       case 1: printf("[< KNOWN (DEFAULT)   >]"); break;
       case 2: printf("[< ALL RAM (SLOW)    >]"); break;
+      case 3: printf("[< MVC2 RELOAD CHECK >]"); break;
     }
     printf(" stale/self-modified block guard");
     printf("\n");
@@ -5640,7 +5644,7 @@ bool displayOptionsMenu()
                                                  (g_gdrom_delay == 1800) ? 0     :
                                                  (g_gdrom_delay == 3600) ? 1800  :
                                                  (g_gdrom_delay == 7200) ? 3600  : 7200; break;
-        case OPT_JIT_SBP:        g_jit_sbp_preset         = (g_jit_sbp_preset         + 2) % 3; break;
+        case OPT_JIT_SBP:        g_jit_sbp_preset         = (g_jit_sbp_preset         + 3) % 4; break;
         case OPT_JIT_ICI:        g_jit_ici_preset         = (g_jit_ici_preset         + 2) % 3; break;
         case OPT_JIT_LINK_GUARD: g_jit_link_guard_preset  = (g_jit_link_guard_preset  + 1) % 2; break;
         case OPT_DMA_FIX:        g_dma_fix_preset         = (g_dma_fix_preset         + 1) % 2; break;
@@ -5813,7 +5817,7 @@ bool displayOptionsMenu()
                                                  (g_gdrom_delay == 1800) ? 3600  :
                                                  (g_gdrom_delay == 3600) ? 7200  :
                                                  (g_gdrom_delay == 7200) ? 14400 : 0; break;
-        case OPT_JIT_SBP:        g_jit_sbp_preset         = (g_jit_sbp_preset         + 1) % 3; break;
+        case OPT_JIT_SBP:        g_jit_sbp_preset         = (g_jit_sbp_preset         + 1) % 4; break;
         case OPT_JIT_ICI:        g_jit_ici_preset         = (g_jit_ici_preset         + 1) % 3; break;
         case OPT_JIT_LINK_GUARD: g_jit_link_guard_preset  = (g_jit_link_guard_preset  + 1) % 2; break;
         case OPT_DMA_FIX:        g_dma_fix_preset         = (g_dma_fix_preset         + 1) % 2; break;
@@ -6888,6 +6892,7 @@ int main(int argc, wchar *argv[])
       case 0: printf("OFF\n");             break;
       case 1: printf("KNOWN (DEFAULT)\n"); break;
       case 2: printf("ALL RAM (SLOW)\n");  break;
+      case 3: printf("MVC2 RELOAD CHECK\n"); break;
     }
     printf("JIT ICI        : ");
     switch (g_jit_ici_preset) {
