@@ -295,8 +295,8 @@ Needed in lot of games
 
 | Mode | Settings | Rendering | 
 |------|----------| ------------------------- | 
-| **OFF (default)** | Disable | not Accurate (faster) |
-| **ON** | can display stuff | Accurate |
+| **OFF** | Disable | not Accurate (faster) |
+| **ON (default)** | can display stuff | Accurate |
 
 Can resolve flickering in some games. Needed in lot of games. Superseded by AUTOSORT (Page 3) for intersecting/interleaved geometry that a painter sort alone can't fix.
 

@@ -372,7 +372,7 @@ extern "C" {
   int get_offset_color_preset() { return g_offset_color_preset; }
 }
 
-int g_trans_sort_preset = 0; // 0=off (TR strips drawn in TA submission order, legacy), 1=on (per-strip back-to-front depth sort)
+int g_trans_sort_preset = 1; // 1=on (per-strip back-to-front depth sort, default), 0=off (TR strips drawn in TA submission order, legacy)
 
 extern "C" {
   int get_trans_sort_preset() { return g_trans_sort_preset; }
