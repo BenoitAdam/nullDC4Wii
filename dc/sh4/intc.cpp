@@ -3,6 +3,7 @@
 
 #include "types.h"
 #include "intc.h"
+#include "sys_gate.h"
 #include "dc/sh4/rec_v2/ccall_census.h"
 #include "tmu.h"
 #include "ccn.h"

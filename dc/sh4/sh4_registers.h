@@ -50,6 +50,13 @@ struct Sh4Context
 	// cannot express. Kept at the tail for the same reason jit_temp is.
 	u32 jit_temp2;
 
+	// SYS GATE (Plan 5.36, ported from NotDC-PS3): timeslice-end gate counters.
+	// sys_elapsed = slice ends seen since last peripheral update.
+	// sys_due     = slice ends until next forced update (planned by sys_plan()).
+	// Kept at tail so existing offsets don't move.
+	s32 sys_elapsed;
+	s32 sys_due;
+
 	u32 offset(u32 sh4_reg);
 	u32 offset(Sh4RegType sh4_reg) { return offset((u32)sh4_reg); }
 };

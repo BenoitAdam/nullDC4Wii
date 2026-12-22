@@ -7,6 +7,7 @@
 #include "Renderer_if.h"
 #include "frame_prof.h"
 #include "regs.h"
+#include "dc/sh4/sys_gate.h"
 #include <ogc/system.h>
 #include <unistd.h>
 #include "wii/wii_ingame_menu.h" // host poll while the overlay is open
@@ -236,6 +237,105 @@ void spg_SchedListEndIrq(u32 list)
 
 #define PACE_MAX_LATE_FRAMES  4.0   // catch-up burst ceiling after a stall/load
 #define PACE_MAX_EARLY_FRAMES 1.0   // credit ceiling when running unthrottled
+
+
+// ---- SYS GATE helpers (ported from NotDC-PS3 plan 5.36/5.42) ----
+// Conservative: model render-end pending countdown + next scanline boundary.
+static INLINE s32 spg_slices_to_count(s32 remaining_cycles, s32 ts, s32 max)
+{
+	if (remaining_cycles <= 0 || max <= 1) return max;
+	const s32 n = (remaining_cycles + ts - 1) / ts;
+	return (n < max) ? (n < 1 ? 1 : n) : max;
+}
+
+s32 spg_slices_to_event(s32 ts, s32 max)
+{
+	max = spg_slices_to_count(render_end_pending_cycles, ts, max);
+	max = spg_slices_to_count(render_isp_pending_cycles, ts, max);
+	max = spg_slices_to_count(render_tsp_pending_cycles, ts, max);
+	max = spg_slices_to_count(render_vd_pending_cycles,  ts, max);
+	for (int i = 0; i < 5; i++) {
+		if (s_list_irq_active & (1u << i))
+			max = spg_slices_to_count(s_list_irq_cycles[i], ts, max);
+	}
+	s32 to_line = spg_LineSh4Cycles - spg_ScanlineSh4CycleCounter;
+	if (to_line <= 0) to_line = spg_LineSh4Cycles;
+	const s32 n = (to_line + ts - 1) / ts;
+	if (n < max) max = n < 1 ? 1 : n;
+	return max;
+}
+
+static s32 s_quiet_ctr, s_quiet_line, s_quiet_lines;
+bool spg_slices_quiet(s32 ts, s32 n)
+{
+	const s32 run = ts * n;
+	if (render_end_pending_cycles > 0 && render_end_pending_cycles <= run)
+		return false;
+	if (render_isp_pending_cycles > 0 && render_isp_pending_cycles <= run)
+		return false;
+	if (render_tsp_pending_cycles > 0 && render_tsp_pending_cycles <= run)
+		return false;
+	if (render_vd_pending_cycles  > 0 && render_vd_pending_cycles  <= run)
+		return false;
+	if (s_list_irq_active)
+	{
+		for (int i = 0; i < 5; i++)
+			if ((s_list_irq_active & (1u << i)) && s_list_irq_cycles[i] <= run)
+				return false;
+	}
+	// quiet only when no vblank/event line is crossed
+	s32 c = spg_ScanlineSh4CycleCounter;
+	u32 line = spg_CurrentScanline;
+	s32 lines = 0;
+	for (s32 i = 0; i < n; i++)
+	{
+		c -= ts;
+		if (c < 0)
+		{
+			u32 next = (line + 1) % spg_ScanlineCount;
+			if (SPG_VBLANK_INT.vblank_in_interrupt_line_number == next ||
+			    SPG_VBLANK_INT.vblank_out_interrupt_line_number == next ||
+			    SPG_VBLANK.vbstart == next || SPG_VBLANK.vbend == next ||
+			    (SPG_CONTROL.interlace && ((u32)(SPG_LOAD.vcount >> 1) == next)))
+				return false;
+			line = next;
+			lines++;
+			c += spg_LineSh4Cycles;
+		}
+	}
+	s_quiet_ctr = c;
+	s_quiet_line = (s32)line;
+	s_quiet_lines = lines;
+	return true;
+}
+
+void spg_slices_run(s32 ts, s32 n)
+{
+	const s32 run = ts * n;
+	spg_ScanlineSh4CycleCounter = s_quiet_ctr;
+	if (s_quiet_lines)
+	{
+		spg_CurrentScanline = (u32)s_quiet_line;
+		SPG_STATUS_type st;
+		st.full = SPG_STATUS.full;
+		st.scanline = spg_CurrentScanline;
+		if (!SPG_CONTROL.interlace)
+			st.fieldnum = 0;
+		else
+			st.fieldnum = (st.fieldnum ^ (s_quiet_lines & 1)) & 1;
+		SPG_STATUS.full = st.full;
+	}
+	if (render_end_pending_cycles > 0) render_end_pending_cycles -= run;
+	if (render_isp_pending_cycles > 0) render_isp_pending_cycles -= run;
+	if (render_tsp_pending_cycles > 0) render_tsp_pending_cycles -= run;
+	if (render_vd_pending_cycles  > 0) render_vd_pending_cycles  -= run;
+	if (s_list_irq_active)
+	{
+		for (int i = 0; i < 5; i++)
+			if (s_list_irq_active & (1u << i))
+				s_list_irq_cycles[i] -= run;
+	}
+}
 
 static void spg_PaceFrame()
 {

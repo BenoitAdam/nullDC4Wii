@@ -30,10 +30,13 @@
 #include "dc/mem/sh4_mem.h"
 #include "ccn.h"
 #include "sh4_sched.h"   // SCHED preset: unified cycle-deadline event scheduler
+#include "sys_gate.h"
 
 // SCHED preset accessor (wii/main.cpp). When on, migrated completion/IRQ events
 // fire through sh4_sched (deadline-ordered) instead of at their own cascade tier.
 extern "C" int get_sched_preset();
+extern "C" int get_sys_gate_preset();
+extern "C" int get_sys_gate_batch_preset();
 // #include <gccore.h>  // Uncomment for Wii VIDEO_WaitVSync() frame limiter
 #include <time.h>
 #include <float.h>
@@ -362,6 +365,23 @@ void FASTCALL MediumUpdate()
 
 int FASTCALL UpdateSystem()
 {
+	// SYS GATE (interpreter path): keep behavior coherent if gate is enabled.
+	// Only run the peripheral cascade when due; still dispatch pending interrupts.
+	if (g_sys_gate_on)
+	{
+		Sh4cntx.sys_elapsed++;
+		if (Sh4cntx.sys_elapsed >= Sh4cntx.sys_due)
+		{
+			if (UpdateSystem_gate())
+				return UpdateINTC();
+			return 0;
+		}
+		// Not due: no peripheral step, but an already-pending interrupt must still fire.
+		if (UpdateINTC_pending())
+			return UpdateINTC();
+		return 0;
+	}
+
 	if (!(update_cnt & (s_medium_period - 1)))
 		MediumUpdate();
 
@@ -423,6 +443,155 @@ int FASTCALL UpdateSystem_no_event()
 int FASTCALL UpdateSystem_handle_event()
 {
 	return UpdateINTC();
+}
+
+// ---- SYS GATE + BATCH (ported from NotDC-PS3 plan 5.36/5.42) ----
+// The JIT counts slice ends in Sh4cntx.sys_elapsed and calls UpdateSystem_gate()
+// once the count reaches Sh4cntx.sys_due. Off by default (menu/cfg preset).
+bool g_sys_gate_on = false;
+bool g_sys_batch_on = false;
+
+extern s32 aica_dma_delay_cycles; // aica_if.cpp
+
+static INLINE void sys_slice()
+{
+	CCALL(CC_TIMESLICE);
+	if (!(update_cnt & (s_medium_period - 1)))
+		MediumUpdate();
+
+	update_cnt++;
+
+	UpdateTMU(s_timeslice);
+	UpdatePvr(s_timeslice);
+	UpdateAicaDma(s_timeslice);
+
+	// Keep SCHED ordering identical to the legacy path.
+	if (get_sched_preset())
+		sh4_sched_tick(s_timeslice);
+}
+
+enum { GR_MED, GR_TMU, GR_SPG, GR_DMA, GR_SCHED, GR_KICK, GR_N };
+static const char* const k_gate_why[GR_N] = { "med", "tmu", "spg", "dma", "sched", "kick" };
+static u32 s_gate_runs, s_gate_slices, s_gate_syncs, s_gate_kicks, s_gate_why[GR_N];
+static s32 s_gate_plan;
+static u32 s_gate_plan_why;
+
+// Slice ends up to the next one that must run the update. Medium period bounds it.
+static s32 sys_plan()
+{
+	if (get_sched_preset())
+	{
+		s_gate_plan_why = GR_SCHED;
+		return 1; // SCHED owns deadlines; don't skip slices while it is on.
+	}
+	const s32 ts = s_timeslice;
+	const u32 m = s_medium_period;
+	s32 n = (s32)(((m - (update_cnt & (m - 1))) & (m - 1)) + 1);
+	u32 why = GR_MED;
+	s32 t = g_sys_batch_on ? tmu_slices_to_event_fast(ts, n) : tmu_slices_to_event(ts, n);
+	if (t < n) { n = t; why = GR_TMU; }
+	t = spg_slices_to_event(ts, n);
+	if (t < n) { n = t; why = GR_SPG; }
+	t = aica_dma_slices_to_event(ts, n);
+	if (t < n) { n = t; why = GR_DMA; }
+	s_gate_plan_why = why;
+	return n;
+}
+
+u32 g_gate_batches, g_gate_batch_slices, g_gate_batch_miss;
+
+static bool sys_slices_quiet(s32 n)
+{
+	const u32 m = s_medium_period, u = update_cnt & (m - 1);
+	const s32 ts = s_timeslice;
+	if (u == 0 || u + (u32)n > m || get_sched_preset() || !spg_slices_quiet(ts, n) ||
+	    !aica_dma_slices_quiet(ts, n) || !tmu_slices_quiet_run(ts, n))
+	{
+		g_gate_batch_miss++;
+		return false;
+	}
+	aica_dma_slices_run(ts, n);
+	spg_slices_run(ts, n);
+	update_cnt += (u32)n;
+	g_gate_batches++;
+	g_gate_batch_slices += (u32)n;
+	return true;
+}
+
+// Run skipped slices + this one, then plan the next due point.
+int FASTCALL UpdateSystem_gate()
+{
+	s32 k = Sh4cntx.sys_elapsed;
+	s_gate_runs++;
+	s_gate_slices += (u32)k;
+	s_gate_why[k < s_gate_plan ? (u32)GR_KICK : s_gate_plan_why]++;
+	Sh4cntx.sys_elapsed = 0;
+	// The last slice stays whole: the plan puts the event there.
+	if (g_sys_batch_on && k > 2 && sys_slices_quiet(k - 1))
+		k = 1;
+	while (k-- > 0)
+		sys_slice();
+	s_gate_plan = sys_plan();
+	Sh4cntx.sys_due = s_gate_plan;
+	return UpdateINTC_pending();
+}
+
+void sys_gate_sync_slow()
+{
+	s32 k = Sh4cntx.sys_elapsed;
+	if (k <= 0)
+		return;
+	s_gate_syncs++;
+	s_gate_slices += (u32)k;
+	Sh4cntx.sys_elapsed = 0;
+	Sh4cntx.sys_due -= k;
+	s_gate_plan -= k;
+	if (g_sys_batch_on && k > 1 && sys_slices_quiet(k))
+		k = 0;
+	while (k-- > 0)
+		sys_slice();
+}
+
+void sys_gate_kick_slow()
+{
+	s_gate_kicks++;
+	Sh4cntx.sys_due = 0;
+}
+
+s32 sys_gate_pending_slow()
+{
+	return Sh4cntx.sys_elapsed;
+}
+
+void sys_gate_install()
+{
+	g_sys_gate_on = get_sys_gate_preset() != 0;
+	g_sys_batch_on = get_sys_gate_batch_preset() != 0;
+	Sh4cntx.sys_elapsed = 0;
+	Sh4cntx.sys_due = g_sys_gate_on ? 1 : 0; // force an initial plan/update
+	s_gate_plan = 0;
+	s_gate_runs = s_gate_slices = s_gate_syncs = s_gate_kicks = 0;
+	for (u32 i = 0; i < GR_N; i++) s_gate_why[i] = 0;
+	g_gate_batches = g_gate_batch_slices = g_gate_batch_miss = 0;
+	tmu_gate_install();
+}
+
+void sys_gate_stats(double secs)
+{
+	if (!g_sys_gate_on || secs <= 0.0)
+		return;
+	char buf[256];
+	int n = snprintf(buf, sizeof(buf), "[gate] slices=%.0f/s runs=%.0f/s syncs=%.0f/s kicks=%.0f/s |",
+	                 s_gate_slices / secs, s_gate_runs / secs, s_gate_syncs / secs, s_gate_kicks / secs);
+	for (u32 i = 0; i < GR_N && n < (int)sizeof(buf); i++)
+		n += snprintf(buf + n, sizeof(buf) - n, " %s %.0f", k_gate_why[i], s_gate_why[i] / secs);
+	if (g_sys_batch_on && n < (int)sizeof(buf))
+		snprintf(buf + n, sizeof(buf) - n, " | batch runs=%.0f/s slices=%.0f/s miss=%.0f/s", g_gate_batches / secs,
+		         g_gate_batch_slices / secs, g_gate_batch_miss / secs);
+	printf("%s\n", buf);
+	s_gate_runs = s_gate_slices = s_gate_syncs = s_gate_kicks = 0;
+	for (u32 i = 0; i < GR_N; i++) s_gate_why[i] = 0;
+	g_gate_batches = g_gate_batch_slices = g_gate_batch_miss = 0;
 }
 
 // -------------------------------------------------------------------------

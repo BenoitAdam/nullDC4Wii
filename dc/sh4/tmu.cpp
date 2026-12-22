@@ -25,6 +25,7 @@
 #include "tmu.h"
 #include "intc.h"
 #include "dc/mem/sh4_internal_reg.h"
+#include "sys_gate.h"
 
 // TCR register bit definitions
 #define TMU_TCR_UNF		0x0100	// Underflow flag
@@ -153,9 +154,44 @@ void UpdateTMUCounts(u32 reg)
 // ---------------------------------------------------------------------------
 // TCR write handlers (one per channel — required by the register dispatch)
 // ---------------------------------------------------------------------------
-void TMU_TCR0_write(u32 data) { tmu_regs_CR[0] = (u16)data; UpdateTMUCounts(0); }
-void TMU_TCR1_write(u32 data) { tmu_regs_CR[1] = (u16)data; UpdateTMUCounts(1); }
-void TMU_TCR2_write(u32 data) { tmu_regs_CR[2] = (u16)data; UpdateTMUCounts(2); }
+static void TMU_TCR_write_gate(u32 ch, u32 data)
+{
+	const bool remode = ((data & TMU_TCR_TPSC) != tmu_old_mode[ch]);
+	if (remode) sys_sync();
+	tmu_regs_CR[ch] = (u16)data;
+	UpdateTMUCounts(ch);
+	if (remode) sys_kick();
+}
+void TMU_TCR0_write(u32 data) { TMU_TCR_write_gate(0, data); }
+void TMU_TCR1_write(u32 data) { TMU_TCR_write_gate(1, data); }
+void TMU_TCR2_write(u32 data) { TMU_TCR_write_gate(2, data); }
+
+// SYS GATE: conservative hooks. A write that changes timer state must see skipped
+// slices at the old state, then force a replan. Reads sync so they observe progress.
+static void TMU_TSTR_write(u32 data)
+{
+	sys_sync();
+	TMU_TSTR = (u8)data;
+	sys_kick();
+}
+
+template<u32 ch>
+static void TMU_TCNT_write(u32 data)
+{
+	sys_sync();
+	tmu_regs_CNT[ch] = data;
+	// TCNT write doesn't change interrupt/prescaler config, but changes next underflow horizon.
+	sys_kick();
+}
+
+static void TMU_TCNT0_write(u32 data) { TMU_TCNT_write<0>(data); }
+static void TMU_TCNT1_write(u32 data) { TMU_TCNT_write<1>(data); }
+static void TMU_TCNT2_write(u32 data) { TMU_TCNT_write<2>(data); }
+
+static u32 TMU_TSTR_read() { return TMU_TSTR; }
+static u32 TMU_TCNT0_read() { sys_sync(); return tmu_regs_CNT[0]; }
+static u32 TMU_TCNT1_read() { sys_sync(); return tmu_regs_CNT[1]; }
+static u32 TMU_TCNT2_read() { sys_sync(); return tmu_regs_CNT[2]; }
 
 // ---------------------------------------------------------------------------
 // TCPR2 - channel 2 input capture register.
@@ -194,22 +230,22 @@ void tmu_Init()
 	// TOCR - Timer output control (8-bit, R/W)
 	TMU_REG(TMU_TOCR_addr,  REG_8BIT_READWRITE  | REG_READ_DATA | REG_WRITE_DATA, 0, 0, data8  = &TMU_TOCR);
 
-	// TSTR - Timer start (8-bit, R/W)
-	TMU_REG(TMU_TSTR_addr,  REG_8BIT_READWRITE  | REG_READ_DATA | REG_WRITE_DATA, 0, 0, data8  = &TMU_TSTR);
+	// TSTR - Timer start (8-bit, R/W). SYS GATE: start/stop changes the plan.
+	TMU_REG(TMU_TSTR_addr,  REG_8BIT_READWRITE  | REG_READ_DATA, TMU_TSTR_read, TMU_TSTR_write, data8  = &TMU_TSTR);
 
 	// Channel 0
 	TMU_REG(TMU_TCOR0_addr, REG_32BIT_READWRITE | REG_READ_DATA | REG_WRITE_DATA, 0, 0,              data32 = &tmu_regs_COR[0]);
-	TMU_REG(TMU_TCNT0_addr, REG_32BIT_READWRITE | REG_READ_DATA | REG_WRITE_DATA, 0, 0,              data32 = &tmu_regs_CNT[0]);
+	TMU_REG(TMU_TCNT0_addr, REG_32BIT_READWRITE | REG_READ_DATA, TMU_TCNT0_read, TMU_TCNT0_write, data32 = &tmu_regs_CNT[0]);
 	TMU_REG(TMU_TCR0_addr,  REG_16BIT_READWRITE | REG_READ_DATA,                  0, TMU_TCR0_write, data16 = &tmu_regs_CR[0]);
 
 	// Channel 1
 	TMU_REG(TMU_TCOR1_addr, REG_32BIT_READWRITE | REG_READ_DATA | REG_WRITE_DATA, 0, 0,              data32 = &tmu_regs_COR[1]);
-	TMU_REG(TMU_TCNT1_addr, REG_32BIT_READWRITE | REG_READ_DATA | REG_WRITE_DATA, 0, 0,              data32 = &tmu_regs_CNT[1]);
+	TMU_REG(TMU_TCNT1_addr, REG_32BIT_READWRITE | REG_READ_DATA, TMU_TCNT1_read, TMU_TCNT1_write, data32 = &tmu_regs_CNT[1]);
 	TMU_REG(TMU_TCR1_addr,  REG_16BIT_READWRITE | REG_READ_DATA,                  0, TMU_TCR1_write, data16 = &tmu_regs_CR[1]);
 
 	// Channel 2
 	TMU_REG(TMU_TCOR2_addr, REG_32BIT_READWRITE | REG_READ_DATA | REG_WRITE_DATA, 0, 0,              data32 = &tmu_regs_COR[2]);
-	TMU_REG(TMU_TCNT2_addr, REG_32BIT_READWRITE | REG_READ_DATA | REG_WRITE_DATA, 0, 0,              data32 = &tmu_regs_CNT[2]);
+	TMU_REG(TMU_TCNT2_addr, REG_32BIT_READWRITE | REG_READ_DATA, TMU_TCNT2_read, TMU_TCNT2_write, data32 = &tmu_regs_CNT[2]);
 	TMU_REG(TMU_TCR2_addr,  REG_16BIT_READWRITE | REG_READ_DATA,                  0, TMU_TCR2_write, data16 = &tmu_regs_CR[2]);
 
 	// TCPR2 - input capture (not connected on DC)
@@ -242,4 +278,81 @@ void tmu_Reset(bool Manual)
 void tmu_Term()
 {
 	// Nothing to release; all state is statically allocated.
+}
+
+// ---- SYS GATE helpers (ported from NotDC-PS3 plan 5.36/5.42) ----
+// Slice ends until next TMU underflow event, at most max (1..max).
+s32 tmu_slices_to_event(s32 slice, s32 max)
+{
+	const u32 ts = (u32)slice;
+	for (u32 ch = 0; ch < 3; ch++)
+	{
+		if ((TMU_TSTR & tmu_ch_bit[ch]) == 0 || max <= 1)
+			continue;
+		u32 pres = tmu_prescaler[ch];
+		u32 cnt = tmu_regs_CNT[ch];
+		for (s32 n = 1; n < max; n++)
+		{
+			pres += ts;
+			const u32 steps = pres >> tmu_prescaler_shift[ch];
+			if (steps > cnt) { max = n; break; }
+			pres &= tmu_prescaler_mask[ch];
+			cnt -= steps;
+		}
+	}
+	return max;
+}
+
+// Same count without the slice loop. Most plans end at the first test.
+s32 tmu_slices_to_event_fast(s32 slice, s32 max)
+{
+	const u32 ts = (u32)slice;
+	for (u32 ch = 0; ch < 3; ch++)
+	{
+		if ((TMU_TSTR & tmu_ch_bit[ch]) == 0 || max <= 1)
+			continue;
+		const u32 sh = tmu_prescaler_shift[ch], pres = tmu_prescaler[ch], cnt = tmu_regs_CNT[ch];
+		if (((pres + (u32)ts * (u32)(max - 1)) >> sh) <= cnt)
+			continue;
+		const u32 need = (cnt + 1) << sh;
+		max = need <= pres ? 1 : (s32)((need - pres + (u32)ts - 1) / (u32)ts);
+	}
+	return max;
+}
+
+static INLINE bool tmu_quiet_chan(u32 ch, u32 clc, u32& pres, u32& cnt)
+{
+	pres = tmu_prescaler[ch];
+	cnt = tmu_regs_CNT[ch];
+	if ((TMU_TSTR & tmu_ch_bit[ch]) == 0)
+		return true;
+	pres += clc;
+	const u32 steps = pres >> tmu_prescaler_shift[ch];
+	pres &= tmu_prescaler_mask[ch];
+	if (steps <= cnt) { cnt -= steps; return true; }
+	return false;
+}
+
+// True if n slices hold no underflow; runs them as one step when true.
+bool tmu_slices_quiet_run(s32 slice, s32 n)
+{
+	const u32 clc = (u32)slice * (u32)n;
+	u32 pres[3], cnt[3];
+	for (u32 ch = 0; ch < 3; ch++)
+		if (!tmu_quiet_chan(ch, clc, pres[ch], cnt[ch]))
+			return false;
+	for (u32 ch = 0; ch < 3; ch++)
+	{
+		if ((TMU_TSTR & tmu_ch_bit[ch]) == 0)
+			continue;
+		tmu_prescaler[ch] = pres[ch];
+		tmu_regs_CNT[ch] = cnt[ch];
+	}
+	return true;
+}
+
+void tmu_gate_install()
+{
+	// Wii TMU doesn't use per-channel TCNT/TSTR read/write hooks like PS3's fine-TCNT path;
+	// TCR handlers already call sys_sync/sys_kick. Nothing else to install.
 }

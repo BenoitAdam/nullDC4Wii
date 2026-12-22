@@ -845,6 +845,14 @@ extern "C" {
 // cascade ordering, default), 1=on. EXPERIMENTAL — A/B against off.
 int g_sched_preset = 0;
 
+// SYS GATE + BATCH (Plan 5.36/5.42, ported from NotDC-PS3): count JIT timeslice
+// ends in Sh4Context and run the peripheral update only when a due event is
+// reached (TMU/SPG/AICA-DMA/medium tick; or every slice while SCHED is on).
+// BATCH collapses skipped no-event slices into one per-module step. Both default
+// OFF until confirmed on real hardware. Gate is not useful while SCHED is ON.
+int g_sys_gate_preset = 0;
+int g_sys_gate_batch_preset = 0;
+
 // 063ba06 SWITCHES (options page 9, EXPERIMENTAL STUFF & DEBUG).
 // 063ba06 carried two changes. The SQ/VRAM one regressed Hyper Street Fighter 2
 // because it interleaved every direct-VRAM write instead of honouring the
@@ -938,6 +946,8 @@ int g_strip_dedup_preset = 0;
 
 extern "C" {
   int get_sched_preset() { return g_sched_preset; }
+  int get_sys_gate_preset() { return g_sys_gate_preset; }
+  int get_sys_gate_batch_preset() { return g_sys_gate_batch_preset; }
   int get_gdrom_071_status_preset() { return g_gdrom_071_status_preset; }
   int get_sq_vram_interleave_preset() { return g_sq_vram_interleave_preset; }
   int get_tex_wrap_guard_preset() { return g_tex_wrap_guard_preset; }
@@ -3482,6 +3492,8 @@ void checkBiosFiles()
 #define OPT_MUTE_PCM16  52
 #define OPT_HUD_PASS    53
 #define OPT_SCHED       54
+#define OPT_SYS_GATE    160 // Page 9 (EXPERIMENTAL STUFF & DEBUG)
+#define OPT_SYS_GATE_BATCH 161 // Page 9 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_GDROM_071_STATUS 158 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_SQ_VRAM_INTERLEAVE 159 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_TEX_WRAP_GUARD 96 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
@@ -5036,6 +5048,24 @@ bool displayOptionsMenu()
       case 1: printf("[< ON (DEADLINE)     >]"); break;
     }
     printf(" hw-order DMA/IRQ completions (exp)");
+
+    // --- Row: SYS GATE - skip peripheral updates until next due event ---
+    printf("%s SYS GATE       : ", (selectedRow == OPT_SYS_GATE) ? MENU_CURSOR : MENU_NOCURSOR);
+    switch (g_sys_gate_preset) {
+      case 0: printf("[< OFF (EVERY SLICE) >]"); break;
+      case 1: printf("[< ON (GATE SLICES)  >]"); break;
+    }
+    printf(" skip no-event sys updates");
+    printf("\n");
+
+    // --- Row: SYS GATE BATCH - batch skipped quiet slices ---
+    printf("%s SYS GATE BATCH : ", (selectedRow == OPT_SYS_GATE_BATCH) ? MENU_CURSOR : MENU_NOCURSOR);
+    switch (g_sys_gate_batch_preset) {
+      case 0: printf("[< OFF (STEP)        >]"); break;
+      case 1: printf("[< ON (BATCH)        >]"); break;
+    }
+    printf(" batch quiet slices (needs gate)");
+    printf("\n");
     printf("\n");
 
     // --- Row: GDROM 0x71 drive status (063ba06 bisect, one switch at a time) ---
@@ -5679,6 +5709,8 @@ bool displayOptionsMenu()
         case OPT_HUD_PASS:       g_hud_pass_preset        = (g_hud_pass_preset        + 2) % 3; break;
         case OPT_SUBPASS_ZCLEAR: g_subpass_zclear_preset  = (g_subpass_zclear_preset  + 1) % 2; break;
         case OPT_SCHED:          g_sched_preset           = (g_sched_preset           + 1) % 2; break;
+        case OPT_SYS_GATE:       g_sys_gate_preset        = (g_sys_gate_preset        + 1) % 2; break;
+        case OPT_SYS_GATE_BATCH: g_sys_gate_batch_preset  = (g_sys_gate_batch_preset  + 1) % 2; break;
         case OPT_GDROM_071_STATUS:    g_gdrom_071_status_preset    = (g_gdrom_071_status_preset    + 1) % 2; break;
         case OPT_SQ_VRAM_INTERLEAVE:  g_sq_vram_interleave_preset  = (g_sq_vram_interleave_preset  + 1) % 2; break;
         case OPT_TEX_WRAP_GUARD: g_tex_wrap_guard_preset  = (g_tex_wrap_guard_preset  + 1) % 2; break;
@@ -5852,6 +5884,8 @@ bool displayOptionsMenu()
         case OPT_HUD_PASS:       g_hud_pass_preset        = (g_hud_pass_preset        + 1) % 3; break;
         case OPT_SUBPASS_ZCLEAR: g_subpass_zclear_preset  = (g_subpass_zclear_preset  + 1) % 2; break;
         case OPT_SCHED:          g_sched_preset           = (g_sched_preset           + 1) % 2; break;
+        case OPT_SYS_GATE:       g_sys_gate_preset        = (g_sys_gate_preset        + 1) % 2; break;
+        case OPT_SYS_GATE_BATCH: g_sys_gate_batch_preset  = (g_sys_gate_batch_preset  + 1) % 2; break;
         case OPT_GDROM_071_STATUS:    g_gdrom_071_status_preset    = (g_gdrom_071_status_preset    + 1) % 2; break;
         case OPT_SQ_VRAM_INTERLEAVE:  g_sq_vram_interleave_preset  = (g_sq_vram_interleave_preset  + 1) % 2; break;
         case OPT_TEX_WRAP_GUARD: g_tex_wrap_guard_preset  = (g_tex_wrap_guard_preset  + 1) % 2; break;
@@ -6923,6 +6957,8 @@ int main(int argc, wchar *argv[])
     printf("JIT Fipr DP    : %s\n", g_jit_fipr_preset ? "ON (DOUBLE SUM)" : "OFF (SINGLE)");
     printf("JIT Div32 Fix  : %s\n", g_div32_fix_preset ? "ON (64/32 EXACT)" : "OFF (32/32)");
     printf("Sched (order)  : %s\n", g_sched_preset ? "ON (DEADLINE)" : "OFF (CASCADE)");
+    printf("Sys Gate       : %s\n", g_sys_gate_preset ? "ON (GATED)" : "OFF (EVERY SLICE)");
+    printf("Sys Gate Batch : %s\n", g_sys_gate_batch_preset ? "ON (BATCH)" : "OFF (STEP)");
     printf("GDROM 071 stat : %s\n", g_gdrom_071_status_preset ? "ON (PSP)" : "OFF (STALE)");
     printf("SQ VRAM interlv: %s\n", g_sq_vram_interleave_preset ? "ON (LMMODE BUS)" : "OFF (LINEAR)");
     printf("Tex wrap guard : %s\n", g_tex_wrap_guard_preset ? "ON (SAFE WRAP)" : "OFF (LEGACY)");

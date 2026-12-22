@@ -1588,6 +1588,8 @@ extern int g_flash_save_preset;
 extern int g_inf_vtx_preset;
 extern int g_far_clamp_preset;
 extern int g_sched_preset;
+extern int g_sys_gate_preset;
+extern int g_sys_gate_batch_preset;
 extern int g_gdrom_071_status_preset;
 extern int g_sq_vram_interleave_preset;
 extern int g_tex_wrap_guard_preset;
@@ -1774,6 +1776,8 @@ struct GamePreset
     int inf_vtx;
     int far_clamp;
     int sched;
+    int sys_gate;
+    int sys_gate_batch;
     int gdrom_071_status;
     int sq_vram_interleave;
     int tex_wrap_guard;
@@ -2416,6 +2420,8 @@ static void apply_kv(GamePreset* p, const char* key, const char* val)
     else if (key_eq(key, "inf_vtx"))        p->inf_vtx        = parse_bool(val);
     else if (key_eq(key, "far_clamp"))      p->far_clamp      = parse_bool(val);
     else if (key_eq(key, "sched"))          p->sched          = parse_bool(val);
+    else if (key_eq(key, "sys_gate"))       p->sys_gate       = parse_bool(val);
+    else if (key_eq(key, "sys_gate_batch")) p->sys_gate_batch = parse_bool(val);
     else if (key_eq(key, "gdrom_071_status")) p->gdrom_071_status = parse_bool(val);
     else if (key_eq(key, "sq_vram_interleave")) p->sq_vram_interleave = parse_bool(val);
     else if (key_eq(key, "tex_wrap_guard")) p->tex_wrap_guard = parse_bool(val);
@@ -2578,6 +2584,8 @@ static void preset_clear(GamePreset* cur)
     cur->inf_vtx = -1;
     cur->far_clamp = -1;
     cur->sched = -1;
+    cur->sys_gate = -1;
+    cur->sys_gate_batch = -1;
     cur->gdrom_071_status = -1;
     cur->sq_vram_interleave = -1;
     cur->tex_wrap_guard = -1;

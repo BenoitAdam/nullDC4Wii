@@ -47,6 +47,7 @@
 #include <math.h>	// sqrtf — fsqrt/fsrra native call targets
 #include <stdlib.h>	// malloc — JIT_HOTBLOCKS lazily allocates its block table
 #include "dc\sh4\sh4_opcode_list.h"
+#include "dc/sh4/sys_gate.h"
 #include "dc\sh4\sh4_interpreter.h"	// sh4_GetTimeslice — preset-latched timeslice
 
 #include "dc\sh4\sh4_registers.h"
@@ -279,6 +280,9 @@ extern "C" int get_jit_cr0_preset();
 // JIT_LINK_GUARD preset (main.cpp): patch a static exit only if the site is
 // still the one that asked for the link. See ngen_LinkBlock_Static().
 extern "C" int get_jit_link_guard_preset();
+extern "C" int get_sys_gate_preset();
+extern "C" int get_sys_gate_batch_preset();
+extern "C" int get_sched_preset();
 
 // DIV32_FIX preset (main.cpp): the matched divide is 64/32 one's complement;
 // shop_div32u/s/p2 call their canonical bodies. See case shop_div32u.
@@ -5032,6 +5036,9 @@ void ngen_mainloop()
 	if (loop_code==0)
 	{
 
+		// SYS GATE install (sets globals/counters from presets). Must happen before
+		// the mainloop is emitted because the gate branch is baked in.
+		sys_gate_install();
 		loop_code=(void(*)())emit_GetCCPtr();
 		{
 			/*
@@ -5093,6 +5100,52 @@ void ngen_mainloop()
 			//next_pc _MUST_ be on ram since update system uses it for interrupt processing
 			ppc_sh_store(ppc_next_pc,reg_nextpc);
 			ppc_addi(ppc_cycles,ppc_cycles,jit_timeslice);	//add cycles (preset-latched timeslice)
+
+			// SYS GATE (Plan 5.36): count slice end in Sh4cntx.sys_elapsed; only run
+			// the peripheral update when elapsed reaches sys_due. When disabled (default),
+			// fall back to the legacy every-slice update path.
+			{
+				static int s_sys_gate_main = -1;
+				if (s_sys_gate_main < 0) {
+					s_sys_gate_main = get_sys_gate_preset() ? 1 : 0;
+					printf("[SYS GATE] mainloop gate=%d batch=%d (sched=%d)\n", s_sys_gate_main, get_sys_gate_batch_preset(), get_sched_preset());
+					fflush(stdout);
+				}
+				if (s_sys_gate_main) {
+					const u32 gate_elapsed = (u32)offsetof(Sh4Context,sys_elapsed);
+					const u32 gate_due     = (u32)offsetof(Sh4Context,sys_due);
+					ppc_lwz(ppc_rarg1, ppc_contex, gate_elapsed);
+					ppc_addi(ppc_rarg1, ppc_rarg1, 1);
+					ppc_stw(ppc_rarg1, ppc_contex, gate_elapsed);
+					ppc_lwz(ppc_rarg2, ppc_contex, gate_due);
+					ppc_cmp(ppc_cr0, ppc_rarg1, ppc_rarg2, 0);
+					ppc_label* gate_skip = ppc_CreateLabel();
+					ppc_bcx(BO_TRUE, BI_CR0_LT, 0, 0, 0); // blt gate_skip (not due)
+
+					ppc_call(UpdateSystem_gate);
+					ppc_cmpi(ppc_cr0,ppc_rrv0,0,0);			// rv == 0 ?
+					ppc_label* no_intr_g=ppc_CreateLabel();
+					ppc_bcx(BO_TRUE,BI_CR0_EQ,0,0,0);		// beq no_intr_g (skip handler)
+					{
+						reg_flush_all();
+						ppc_call(UpdateSystem_handle_event);
+						reg_reload_all();
+
+						ppc_cmpi(ppc_cr0,ppc_cycles,0,0);
+						ppc_label* paid=ppc_CreateLabel();
+						ppc_bcx(BO_FALSE,BI_CR0_LT,0,0,0);	// bge paid
+						ppc_li(ppc_cycles,jit_timeslice);
+						paid->MarkLabel();
+					}
+					no_intr_g->MarkLabel();
+					ppc_sh_load(ppc_next_pc,reg_nextpc);
+					ppc_jump(loop_no_update);
+
+					gate_skip->MarkLabel();
+					ppc_sh_load(ppc_next_pc,reg_nextpc);
+					ppc_jump(loop_no_update);
+				}
+			}
 
 			// Split UpdateSystem: the GPR-free peripheral cascade + interrupt
 			// pending-check runs every timeslice WITHOUT flushing the pinned

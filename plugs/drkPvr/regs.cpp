@@ -2,6 +2,7 @@
 #include "Renderer_if.h"
 #include "ta.h"
 #include "spg.h"
+#include "dc/sh4/sys_gate.h"
 
 /*
 	Basic PVR register emulation for the Dreamcast's PowerVR CLX2 ("Holly") GPU.
@@ -23,6 +24,11 @@ u32 FASTCALL libPvr_ReadReg(u32 addr, u32 size)
 	verify(size == 4);
 	if (size != 4)
 		return 0;
+
+	// SYS GATE: SPG_STATUS reflects current scanline/vblank state. When slices
+	// are being gated, sync first so reads observe the correct progressed state.
+	if ((addr & RegMask) == SPG_STATUS_addr)
+		sys_sync();
 
 	return PvrReg(addr, u32);
 }
