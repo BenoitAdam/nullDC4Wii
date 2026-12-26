@@ -1751,6 +1751,26 @@ extern "C" {
   int get_idle_x3_preset() { return g_idle_x3_preset; }
 }
 
+// IDLE_SKIP - general JIT idle loop rule (NotDC-PS3 findings, item 2;
+// dc/sh4/rec_v2/idle_loop.h + decoder.cpp + wii_driver.cpp). Unlike the
+// fixed-code rules above (Kamui / Hook / Shinobi), this one needs no known
+// library signature: a backward conditional block whose ops are all plain
+// integer ops with no memory write and no read-before-write register hazard
+// is a pure turn. A compiled block that may store sets a work mark in
+// Sh4Context.jit_idle_work; on the loop's backward branch the backend hashes
+// all 16 SH4 GPRs and, when the work mark is clear and the hash repeats,
+// drops the rest of the timeslice. This is a general rule, so the register
+// hash is essential: the first PS3 version omitted it and Sonic Adventure
+// fell from 30 to 20 fps. PS3 hardware: Crazy Taxi +3.0% at the same load.
+// Logs "[IDLE] skip pure loop at ADDR -> TARGET" (first 16 matches) when a
+// block is COMPILED. Read when a block is COMPILED, so set before launching.
+// Wii-untested. 0=off (legacy, default), 1=on.
+int g_idle_skip_preset = 0;
+
+extern "C" {
+  int get_idle_skip_preset() { return g_idle_skip_preset; }
+}
+
 // FLASH_CHIP - the Dreamcast flash behaves as its chip (dc/mem/sh4_area0.cpp;
 // Flycast DCFlashChip). The BIOS writes the flash through AMD command
 // sequences: unlock AA/55, then A0 + one byte to program, 80/AA/55 + 10 or 30
@@ -3494,6 +3514,7 @@ void checkBiosFiles()
 #define OPT_SCHED       54
 #define OPT_SYS_GATE    160 // Page 9 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_SYS_GATE_BATCH 161 // Page 9 (EXPERIMENTAL STUFF & DEBUG)
+#define OPT_IDLE_SKIP   162 // Page 6 (CORE CPU)
 #define OPT_GDROM_071_STATUS 158 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_SQ_VRAM_INTERLEAVE 159 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_TEX_WRAP_GUARD 96 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
@@ -3597,7 +3618,7 @@ void checkBiosFiles()
 #define OPT_MMIO64_FIX  156  // Page 9 (CORE MEM)
 #define OPT_PAL_STRIDE_FIX 157 // Page 14 (FIXES)
 #define OPT_EXIT_FIX    90   // Page 14 (FIXES)
-#define OPT_ROW_COUNT   66
+#define OPT_ROW_COUNT   67
 
 // Options are split across fourteen themed pages so no single page scrolls off
 // screen and related settings are grouped together.
@@ -3736,7 +3757,8 @@ static const int OPT_PAGE6_ROWS[] = {
   OPT_IDLE_KAMUI,
   OPT_IDLE_HOOK,
   OPT_IDLE_SHINOBI,
-  OPT_IDLE_X3
+  OPT_IDLE_X3,
+  OPT_IDLE_SKIP
 };
 
 // Page 7 - CORE GPU
@@ -3769,6 +3791,8 @@ static const int OPT_PAGE9_ROWS[] = {
   OPT_MIPMAP,
   OPT_TEX_WRAP_GUARD,
   OPT_SCHED,
+  OPT_SYS_GATE,
+  OPT_SYS_GATE_BATCH,
   OPT_GDROM_071_STATUS,
   OPT_SQ_VRAM_INTERLEAVE,
   OPT_TRANS_ZWRITE,
@@ -4879,6 +4903,15 @@ bool displayOptionsMenu()
       case 1: printf("[< ON (X3 BACKWARD)  >]"); break;
     }
     printf(" per game: JSR/Donald Duck");
+    printf("\n");
+
+    // --- Row: IDLE_SKIP - general pure-loop idle skip (decoder.cpp + wii_driver.cpp) ---
+    printf("%s IDLE SKIP      : ", (selectedRow == OPT_IDLE_SKIP) ? MENU_CURSOR : MENU_NOCURSOR);
+    switch (g_idle_skip_preset) {
+      case 0: printf("[< OFF (LEGACY)      >]"); break;
+      case 1: printf("[< ON (HASH CHECK)   >]"); break;
+    }
+    printf(" pure loop: no work, same regs");
     printf("\n\n");
 
     printOptionsFooter();
@@ -5667,6 +5700,7 @@ bool displayOptionsMenu()
         case OPT_IDLE_HOOK:      g_idle_hook_preset       = (g_idle_hook_preset       + 1) % 2; break;
         case OPT_IDLE_SHINOBI:   g_idle_shinobi_preset    = (g_idle_shinobi_preset    + 1) % 2; break;
         case OPT_IDLE_X3:        g_idle_x3_preset         = (g_idle_x3_preset         + 1) % 2; break;
+        case OPT_IDLE_SKIP:      g_idle_skip_preset       = (g_idle_skip_preset       + 1) % 2; break;
         case OPT_MMIO64_FIX:     g_mmio64_fix_preset      = (g_mmio64_fix_preset      + 1) % 2; break;
         case OPT_FLASH_CHIP:     g_flash_chip_preset      = (g_flash_chip_preset      + 1) % 2; break;
         case OPT_FLASH_SAVE:     g_flash_save_preset      = (g_flash_save_preset      + 1) % 2; break;
@@ -5842,6 +5876,7 @@ bool displayOptionsMenu()
         case OPT_IDLE_HOOK:      g_idle_hook_preset       = (g_idle_hook_preset       + 1) % 2; break;
         case OPT_IDLE_SHINOBI:   g_idle_shinobi_preset    = (g_idle_shinobi_preset    + 1) % 2; break;
         case OPT_IDLE_X3:        g_idle_x3_preset         = (g_idle_x3_preset         + 1) % 2; break;
+        case OPT_IDLE_SKIP:      g_idle_skip_preset       = (g_idle_skip_preset       + 1) % 2; break;
         case OPT_MMIO64_FIX:     g_mmio64_fix_preset      = (g_mmio64_fix_preset      + 1) % 2; break;
         case OPT_FLASH_CHIP:     g_flash_chip_preset      = (g_flash_chip_preset      + 1) % 2; break;
         case OPT_FLASH_SAVE:     g_flash_save_preset      = (g_flash_save_preset      + 1) % 2; break;
@@ -7061,6 +7096,7 @@ int main(int argc, wchar *argv[])
     printf("Idle Hook      : %s\n", g_idle_hook_preset ? "ON (1 TURN/SLICE)" : "OFF (LEGACY)");
     printf("Idle Shinobi   : %s\n", g_idle_shinobi_preset ? "ON (DEBT TIL IRQ)" : "OFF (LEGACY)");
     printf("Idle X3 Back   : %s\n", g_idle_x3_preset ? "ON (X3 BACKWARD)" : "OFF (X30, LEGACY)");
+    printf("Idle Skip      : %s\n", g_idle_skip_preset ? "ON (HASH CHECK)" : "OFF (LEGACY)");
     printf("MMIO Pair Fix  : %s\n", g_mmio64_fix_preset ? "ON (FRn AT ADDR)" : "OFF (LEGACY)");
     printf("Flash Chip     : %s\n", g_flash_chip_preset ? "ON (AMD COMMANDS)" : "OFF (PLAIN RAM)");
     printf("Flash Save     : %s\n", g_flash_save_preset ? "ON (AT EXIT)" : "OFF (NEVER SAVED)");

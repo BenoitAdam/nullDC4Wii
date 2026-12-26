@@ -57,6 +57,12 @@ struct Sh4Context
 	s32 sys_elapsed;
 	s32 sys_due;
 
+	// JIT IDLE SKIP: set to a non-zero value by any compiled block that may
+	// write guest memory. The idle-loop check clears it and, when it stays
+	// clear across a pure loop turn whose register hash is unchanged, ends
+	// the timeslice early. Kept at tail so existing offsets don't move.
+	u32 jit_idle_work;
+
 	u32 offset(u32 sh4_reg);
 	u32 offset(Sh4RegType sh4_reg) { return offset((u32)sh4_reg); }
 };

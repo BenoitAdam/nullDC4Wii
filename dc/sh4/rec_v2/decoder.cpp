@@ -11,6 +11,7 @@
 #include "dc/sh4/sh4_registers.h"
 #include "dc/mem/sh4_mem.h"
 #include "decoder_opcodes.h"
+#include "idle_loop.h"
 
 #define NullAddress 0xFFFFFFFF
 
@@ -43,6 +44,8 @@ void DecodedBlock::Setup(u32 rpc)
 	BranchBlock=0xFFFFFFFF;
 	NextBlock=0xFFFFFFFF;
 	idle_hash=0;
+	has_store=false;
+	idle_loop=false;
 
 	BlockType=BET_SCL_Intr;
 	oplist.clear();
@@ -201,6 +204,7 @@ static bool idle_task_rule(u32 addr, u32 opcodes)
 
 extern "C" int get_idle_shinobi_preset();
 extern "C" int get_idle_x3_preset();
+extern "C" int get_idle_skip_preset();
 
 DecodedBlock block;
 struct
@@ -1599,6 +1603,22 @@ _end:
 	block.NextBlock=state.NextAddr;
 	block.BranchBlock=state.JumpAddr;
 	block.BlockType=state.BlockType;
+
+	// JIT IDLE SKIP: a turn running any store-capable op marks the turn as
+	// work; a backward branch over a pure turn may end the timeslice when the
+	// register hash repeats with no work mark.
+	block.has_store=idle_block_stores(block);
+	block.idle_loop=block.BranchBlock<=block.start && idle_turn_is_pure(block);
+	if (get_idle_skip_preset() && block.idle_loop)
+	{
+		static u32 s_idle_skip_log = 0;
+		if (s_idle_skip_log < 16)
+		{
+			s_idle_skip_log++;
+			printf("[IDLE] skip pure loop at %08X -> %08X\n", block.start, block.BranchBlock);
+			fflush(stdout);
+		}
+	}
 
 	//cycle tricks
 	{

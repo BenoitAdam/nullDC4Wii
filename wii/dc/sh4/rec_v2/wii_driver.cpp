@@ -59,6 +59,7 @@
 #include "dc/sh4/rec_v2/ccall_census.h"	// C call-out census (JIT_CCALLS preset)
 #include "wii\wii_fastmem.h"		// PPC-MMU fastmem (FASTMEM preset)
 #include "emitter\PPCEmit\ppc_emitter.h"
+#include "wii_jit_idle.h"
 
 // wii_driver.cpp defines its own higher-level wrappers for these names.
 // Undefine any macros from ppc_emitter.h that would clash with the
@@ -282,6 +283,7 @@ extern "C" int get_jit_cr0_preset();
 extern "C" int get_jit_link_guard_preset();
 extern "C" int get_sys_gate_preset();
 extern "C" int get_sys_gate_batch_preset();
+extern "C" int get_idle_skip_preset();
 extern "C" int get_sched_preset();
 
 // DIV32_FIX preset (main.cpp): the matched divide is 64/32 one's complement;
@@ -467,6 +469,12 @@ void ngen_Begin(DecodedBlock* block,bool force_checks)
 	// fewer host turns.
 	if (block->idle_hash)
 		ppc_li(ppc_cycles, (u32)((1 - (s32)block->idle_hash) * sh4_GetTimeslice()));
+
+	// JIT IDLE SKIP: a block that may store marks the turn as work; the
+	// idle-loop backward check clears the mark and, if the register hash also
+	// repeats, drops the rest of the timeslice.
+	if (get_idle_skip_preset() && block->has_store)
+		emit_idle_mark(ppc_contex, offsetof(Sh4Context, jit_idle_work));
 
 	// No GPR reload here: pinned regs (r14..r28) hold the authoritative SH4 GPR
 	// values continuously across blocks, so there is nothing to re-read. They are
@@ -1265,6 +1273,40 @@ void DoStatic(u32 pc)
 	ppc_call(ngen_LinkBlock_Static_stub);
 }
 
+// JIT IDLE SKIP: one counter/hash entry per idle-loop pc; a cache clear
+// reuses the slot. The compile-time "[IDLE] skip pure loop" log is in decoder.cpp.
+#define IDLE_SKIP_MAX 1024
+static IdleEnt s_idle_ent[IDLE_SKIP_MAX] __attribute__((aligned(16)));
+static u32 s_idle_n;
+
+// On an idle loop's backward link. Cycles are >= 0 here (the block's own poll
+// passed), rarg1-rarg3 and CR0 are free once the exit is chosen.
+static void idle_check_before_link(const DecodedBlock* block)
+{
+	if (!get_idle_skip_preset() || !block->idle_loop)
+		return;
+	u32 i = 0;
+	while (i < s_idle_n && s_idle_ent[i].pc != block->start)
+		i++;
+	if (i == s_idle_n)
+	{
+		if (s_idle_n < IDLE_SKIP_MAX)
+			s_idle_n++;
+		else
+			i = IDLE_SKIP_MAX - 1;
+		s_idle_ent[i].pc = block->start;
+		s_idle_ent[i].checks = 0;
+		s_idle_ent[i].skips = 0;
+		s_idle_ent[i].hash = 0;
+	}
+	// The pinned SH4 GPRs: r0-r10 and r12-r15 in r14..r28 (GetIntReg); r11
+	// lives in the context.
+	verify(GetIntReg(reg_r0) == ppc_r14 && GetIntReg(reg_r15) == ppc_r28 &&
+	       GetIntReg(reg_r11) == ppc_rinvalid);
+	const IdleRegs g = { ppc_contex, ppc_cycles, ppc_rarg1, ppc_rarg2, ppc_rarg3, ppc_r14, 15 };
+	emit_idle_check(g, Sh4cntx.offset(reg_r11), offsetof(Sh4Context, jit_idle_work), &s_idle_ent[i]);
+}
+
 // ====================================
 // ngen_End: Block Exit Code Generation
 // ====================================
@@ -1310,6 +1352,7 @@ void ngen_End(DecodedBlock* block)
 				jtrue->MarkLabel();
 				ppc_li(ppc_rarg0,want);
 				ppc_sh_store(ppc_rarg0,reg_sr_T);
+				idle_check_before_link(block);
 				DoStatic(block->BranchBlock);
 				break;
 			}
@@ -1339,6 +1382,7 @@ void ngen_End(DecodedBlock* block)
 
 			DoStatic(block->NextBlock);
 			jtrue->MarkLabel();
+			idle_check_before_link(block);
 			DoStatic(block->BranchBlock);
 		}
 		break;

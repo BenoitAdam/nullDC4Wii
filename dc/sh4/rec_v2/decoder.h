@@ -43,6 +43,8 @@ public:
 				//timeslice after the block's cycle check: 1 ends the
 				//slice (Kamui), 16 = a 15-slice debt that the next
 				//interrupt drops (Shinobi; decoder.cpp idle_task_rule)
+	bool has_store;		//may write guest memory (writem/pref/ifb)
+	bool idle_loop;		//pure backward loop: no stores, no register hazard
 
 	u32 BranchBlock;	//STATIC_*,COND_*: jump target
 	u32 NextBlock;		//*_CALL,COND_*: next block (by position)

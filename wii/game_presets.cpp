@@ -759,6 +759,17 @@
                                hurts others (Quake III, Tomb Raider, Looney
                                Tunes, Ecco). Default off. Read when code is
                                COMPILED, so set it before launching.
+        idle_skip=on        <- on/off, general pure-loop idle skip (NotDC-PS3
+                               findings item 2). A backward conditional loop
+                               whose turn writes no guest memory and leaves no
+                               SH4 register changed (checked by hashing the
+                               GPRs) ends its timeslice after one turn. No
+                               known library code pattern is needed, so it
+                               catches wait loops the fixed Kamui/Hook/Shinobi
+                               rules miss. The register hash is essential:
+                               without it Sonic Adventure slows on PS3.
+                               Default off. Read when code is COMPILED, so set
+                               it before launching.
         mmio64_fix=on       <- on/off, word order of a 64-bit pair access
                                (fmov.d / SZ=1 fmov) on a HANDLER region: OC-RAM
                                (0x7C000000), the 32-bit VRAM window, AICA RAM,
@@ -1582,6 +1593,7 @@ extern int g_idle_kamui_preset;
 extern int g_idle_hook_preset;
 extern int g_idle_shinobi_preset;
 extern int g_idle_x3_preset;
+extern int g_idle_skip_preset;
 extern int g_mmio64_fix_preset;
 extern int g_flash_chip_preset;
 extern int g_flash_save_preset;
@@ -1770,6 +1782,7 @@ struct GamePreset
     int idle_hook;
     int idle_shinobi;
     int idle_x3;
+    int idle_skip;
     int mmio64_fix;
     int flash_chip;
     int flash_save;
@@ -2414,6 +2427,7 @@ static void apply_kv(GamePreset* p, const char* key, const char* val)
     else if (key_eq(key, "idle_hook"))      p->idle_hook      = parse_bool(val);
     else if (key_eq(key, "idle_shinobi"))   p->idle_shinobi   = parse_bool(val);
     else if (key_eq(key, "idle_x3"))        p->idle_x3        = parse_bool(val);
+    else if (key_eq(key, "idle_skip"))      p->idle_skip      = parse_bool(val);
     else if (key_eq(key, "mmio64_fix"))     p->mmio64_fix     = parse_bool(val);
     else if (key_eq(key, "flash_chip"))     p->flash_chip     = parse_bool(val);
     else if (key_eq(key, "flash_save"))     p->flash_save     = parse_bool(val);
@@ -2578,6 +2592,7 @@ static void preset_clear(GamePreset* cur)
     cur->idle_hook = -1;
     cur->idle_shinobi = -1;
     cur->idle_x3 = -1;
+    cur->idle_skip = -1;
     cur->mmio64_fix = -1;
     cur->flash_chip = -1;
     cur->flash_save = -1;
@@ -2779,6 +2794,7 @@ static void preset_apply_fields(const GamePreset* p)
     if (p->idle_hook      >= 0) { g_idle_hook_preset      = p->idle_hook;      printf("  idle_hook      -> %d\n", p->idle_hook);      }
     if (p->idle_shinobi   >= 0) { g_idle_shinobi_preset   = p->idle_shinobi;   printf("  idle_shinobi   -> %d\n", p->idle_shinobi);   }
     if (p->idle_x3        >= 0) { g_idle_x3_preset        = p->idle_x3;        printf("  idle_x3        -> %d\n", p->idle_x3);        }
+    if (p->idle_skip      >= 0) { g_idle_skip_preset      = p->idle_skip;      printf("  idle_skip      -> %d\n", p->idle_skip);      }
     if (p->mmio64_fix     >= 0) { g_mmio64_fix_preset     = p->mmio64_fix;     printf("  mmio64_fix     -> %d\n", p->mmio64_fix);     }
     if (p->flash_chip     >= 0) { g_flash_chip_preset     = p->flash_chip;     printf("  flash_chip     -> %d\n", p->flash_chip);     }
     if (p->flash_save     >= 0) { g_flash_save_preset     = p->flash_save;     printf("  flash_save     -> %d\n", p->flash_save);     }
