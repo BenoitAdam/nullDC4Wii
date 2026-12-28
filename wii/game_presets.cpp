@@ -768,7 +768,7 @@
                                catches wait loops the fixed Kamui/Hook/Shinobi
                                rules miss. The register hash is essential:
                                without it Sonic Adventure slows on PS3.
-                               Default off. Read when code is COMPILED, so set
+                               Default on. Read when code is COMPILED, so set
                                it before launching.
         mmio64_fix=on       <- on/off, word order of a 64-bit pair access
                                (fmov.d / SZ=1 fmov) on a HANDLER region: OC-RAM

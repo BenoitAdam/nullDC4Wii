@@ -849,9 +849,9 @@ int g_sched_preset = 0;
 // ends in Sh4Context and run the peripheral update only when a due event is
 // reached (TMU/SPG/AICA-DMA/medium tick; or every slice while SCHED is on).
 // BATCH collapses skipped no-event slices into one per-module step. Both default
-// OFF until confirmed on real hardware. Gate is not useful while SCHED is ON.
-int g_sys_gate_preset = 0;
-int g_sys_gate_batch_preset = 0;
+// ON for A/B on real hardware. Gate is not useful while SCHED is ON.
+int g_sys_gate_preset = 1;
+int g_sys_gate_batch_preset = 1;
 
 // 063ba06 SWITCHES (options page 9, EXPERIMENTAL STUFF & DEBUG).
 // 063ba06 carried two changes. The SQ/VRAM one regressed Hyper Street Fighter 2
@@ -1764,8 +1764,8 @@ extern "C" {
 // fell from 30 to 20 fps. PS3 hardware: Crazy Taxi +3.0% at the same load.
 // Logs "[IDLE] skip pure loop at ADDR -> TARGET" (first 16 matches) when a
 // block is COMPILED. Read when a block is COMPILED, so set before launching.
-// Wii-untested. 0=off (legacy, default), 1=on.
-int g_idle_skip_preset = 0;
+// Wii-untested. 1=on (default), 0=off (legacy).
+int g_idle_skip_preset = 1;
 
 extern "C" {
   int get_idle_skip_preset() { return g_idle_skip_preset; }
