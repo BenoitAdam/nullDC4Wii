@@ -1594,6 +1594,9 @@ extern int g_idle_hook_preset;
 extern int g_idle_shinobi_preset;
 extern int g_idle_x3_preset;
 extern int g_idle_skip_preset;
+extern int g_jit_nl_loop_preset;
+extern int g_jit_nl_loop08_preset;
+extern int g_jit_nl_diffuse_preset;
 extern int g_mmio64_fix_preset;
 extern int g_flash_chip_preset;
 extern int g_flash_save_preset;
@@ -1783,6 +1786,9 @@ struct GamePreset
     int idle_shinobi;
     int idle_x3;
     int idle_skip;
+    int jit_nl_loop;
+    int jit_nl_loop08;
+    int jit_nl_diffuse;
     int mmio64_fix;
     int flash_chip;
     int flash_save;
@@ -2428,6 +2434,9 @@ static void apply_kv(GamePreset* p, const char* key, const char* val)
     else if (key_eq(key, "idle_shinobi"))   p->idle_shinobi   = parse_bool(val);
     else if (key_eq(key, "idle_x3"))        p->idle_x3        = parse_bool(val);
     else if (key_eq(key, "idle_skip"))      p->idle_skip      = parse_bool(val);
+    else if (key_eq(key, "jit_nl_loop"))    p->jit_nl_loop    = parse_bool(val);
+    else if (key_eq(key, "jit_nl_loop08"))  p->jit_nl_loop08  = parse_bool(val);
+    else if (key_eq(key, "jit_nl_diffuse")) p->jit_nl_diffuse = parse_bool(val);
     else if (key_eq(key, "mmio64_fix"))     p->mmio64_fix     = parse_bool(val);
     else if (key_eq(key, "flash_chip"))     p->flash_chip     = parse_bool(val);
     else if (key_eq(key, "flash_save"))     p->flash_save     = parse_bool(val);
@@ -2593,6 +2602,9 @@ static void preset_clear(GamePreset* cur)
     cur->idle_shinobi = -1;
     cur->idle_x3 = -1;
     cur->idle_skip = -1;
+    cur->jit_nl_loop = -1;
+    cur->jit_nl_loop08 = -1;
+    cur->jit_nl_diffuse = -1;
     cur->mmio64_fix = -1;
     cur->flash_chip = -1;
     cur->flash_save = -1;
@@ -2795,6 +2807,9 @@ static void preset_apply_fields(const GamePreset* p)
     if (p->idle_shinobi   >= 0) { g_idle_shinobi_preset   = p->idle_shinobi;   printf("  idle_shinobi   -> %d\n", p->idle_shinobi);   }
     if (p->idle_x3        >= 0) { g_idle_x3_preset        = p->idle_x3;        printf("  idle_x3        -> %d\n", p->idle_x3);        }
     if (p->idle_skip      >= 0) { g_idle_skip_preset      = p->idle_skip;      printf("  idle_skip      -> %d\n", p->idle_skip);      }
+    if (p->jit_nl_loop    >= 0) { g_jit_nl_loop_preset    = p->jit_nl_loop;    printf("  jit_nl_loop    -> %d\n", p->jit_nl_loop);    }
+    if (p->jit_nl_loop08  >= 0) { g_jit_nl_loop08_preset  = p->jit_nl_loop08;  printf("  jit_nl_loop08  -> %d\n", p->jit_nl_loop08);  }
+    if (p->jit_nl_diffuse >= 0) { g_jit_nl_diffuse_preset = p->jit_nl_diffuse; printf("  jit_nl_diffuse -> %d\n", p->jit_nl_diffuse); }
     if (p->mmio64_fix     >= 0) { g_mmio64_fix_preset     = p->mmio64_fix;     printf("  mmio64_fix     -> %d\n", p->mmio64_fix);     }
     if (p->flash_chip     >= 0) { g_flash_chip_preset     = p->flash_chip;     printf("  flash_chip     -> %d\n", p->flash_chip);     }
     if (p->flash_save     >= 0) { g_flash_save_preset     = p->flash_save;     printf("  flash_save     -> %d\n", p->flash_save);     }

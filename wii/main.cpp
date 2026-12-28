@@ -1771,6 +1771,25 @@ extern "C" {
   int get_idle_skip_preset() { return g_idle_skip_preset; }
 }
 
+// NATIVE NAOMI VERTEX LOOPS (wii/dc/sh4/rec_v2/wii_jit_nlloop.cpp, wii_driver.cpp,
+// ported from NotDC-PS3): three recognised library loops run as native PowerPC
+// code, batching 32-byte TA vertex records into the Wii TA decoder.
+//   jit_nl_loop    : library 0.9 specular (DOA2, Crazy Taxi, Shenmue II, ...)
+//   jit_nl_loop08  : library 0.8 specular (Virtua Fighter 3tb)
+//   jit_nl_diffuse : library 0.9 diffuse  (Shenmue II, Power Stone 2, ...)
+// Matched by a hash of the loop's SH4 instructions, so no per-game address
+// table is needed. Default ON (Wii-untested; toggle before launching — the
+// hook is emitted at block compile time).
+int g_jit_nl_loop_preset = 1;
+int g_jit_nl_loop08_preset = 1;
+int g_jit_nl_diffuse_preset = 1;
+
+extern "C" {
+  int get_jit_nl_loop_preset()    { return g_jit_nl_loop_preset; }
+  int get_jit_nl_loop08_preset()  { return g_jit_nl_loop08_preset; }
+  int get_jit_nl_diffuse_preset() { return g_jit_nl_diffuse_preset; }
+}
+
 // FLASH_CHIP - the Dreamcast flash behaves as its chip (dc/mem/sh4_area0.cpp;
 // Flycast DCFlashChip). The BIOS writes the flash through AMD command
 // sequences: unlock AA/55, then A0 + one byte to program, 80/AA/55 + 10 or 30
@@ -3515,6 +3534,9 @@ void checkBiosFiles()
 #define OPT_SYS_GATE    160 // Page 9 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_SYS_GATE_BATCH 161 // Page 9 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_IDLE_SKIP   162 // Page 6 (CORE CPU)
+#define OPT_JIT_NL_LOOP   163 // Page 10 (JIT/DYNAREC PART 1)
+#define OPT_JIT_NL_LOOP08 164 // Page 10 (JIT/DYNAREC PART 1)
+#define OPT_JIT_NL_DIFF   165 // Page 10 (JIT/DYNAREC PART 1)
 #define OPT_GDROM_071_STATUS 158 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_SQ_VRAM_INTERLEAVE 159 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_TEX_WRAP_GUARD 96 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
@@ -3813,7 +3835,10 @@ static const int OPT_PAGE10_ROWS[] = {
   OPT_DYN_IC,
   OPT_FPU_PIN,
   OPT_JIT_ALIGN,
-  OPT_IFB_FLUSH
+  OPT_IFB_FLUSH,
+  OPT_JIT_NL_LOOP,
+  OPT_JIT_NL_LOOP08,
+  OPT_JIT_NL_DIFF
 };
 
 // Page 11 - JIT/DYNAREC PART 2
@@ -5258,6 +5283,31 @@ bool displayOptionsMenu()
       case 1: printf("[< ON (SELECTIVE +1%%)>]"); break;
     }
     printf(" spill only regs the opcode touches");
+    printf("\n");
+
+    // --- Rows: native NAOMI vertex loops (wii_jit_nlloop.cpp + wii_driver.cpp) ---
+    printf("%s JIT NL 0.9     : ", (selectedRow == OPT_JIT_NL_LOOP) ? MENU_CURSOR : MENU_NOCURSOR);
+    switch (g_jit_nl_loop_preset) {
+      case 0: printf("[< OFF (LEGACY)      >]"); break;
+      case 1: printf("[< ON (NATIVE)       >]"); break;
+    }
+    printf(" native NAOMI vertex loop 0.9");
+    printf("\n");
+
+    printf("%s JIT NL 0.8     : ", (selectedRow == OPT_JIT_NL_LOOP08) ? MENU_CURSOR : MENU_NOCURSOR);
+    switch (g_jit_nl_loop08_preset) {
+      case 0: printf("[< OFF (LEGACY)      >]"); break;
+      case 1: printf("[< ON (NATIVE)       >]"); break;
+    }
+    printf(" native NAOMI 0.8 specular");
+    printf("\n");
+
+    printf("%s JIT NL DIFF    : ", (selectedRow == OPT_JIT_NL_DIFF) ? MENU_CURSOR : MENU_NOCURSOR);
+    switch (g_jit_nl_diffuse_preset) {
+      case 0: printf("[< OFF (LEGACY)      >]"); break;
+      case 1: printf("[< ON (NATIVE)       >]"); break;
+    }
+    printf(" native NAOMI diffuse loop");
     printf("\n\n");
 
     printOptionsFooter();
@@ -5719,6 +5769,9 @@ bool displayOptionsMenu()
         case OPT_FPU_PIN:        g_fpu_pin_preset         = (g_fpu_pin_preset         + 1) % 2; break;
         case OPT_JIT_ALIGN:      g_jit_align_preset       = (g_jit_align_preset       + 1) % 2; break;
         case OPT_IFB_FLUSH:      g_ifb_flush_preset       = (g_ifb_flush_preset       + 1) % 2; break;
+        case OPT_JIT_NL_LOOP:    g_jit_nl_loop_preset     = (g_jit_nl_loop_preset     + 1) % 2; break;
+        case OPT_JIT_NL_LOOP08:  g_jit_nl_loop08_preset   = (g_jit_nl_loop08_preset   + 1) % 2; break;
+        case OPT_JIT_NL_DIFF:    g_jit_nl_diffuse_preset  = (g_jit_nl_diffuse_preset  + 1) % 2; break;
         case OPT_IFB_PROBE:      g_ifb_probe_preset       = (g_ifb_probe_preset       + 1) % 2; break;
         case OPT_JIT_NEWOPS:     g_jit_newops_preset      = (g_jit_newops_preset      + 1) % 2; break;
         case OPT_JIT_HOTBLOCKS:  g_hotblocks_preset       = (g_hotblocks_preset       + 1) % 2; break;
@@ -5895,6 +5948,9 @@ bool displayOptionsMenu()
         case OPT_FPU_PIN:        g_fpu_pin_preset         = (g_fpu_pin_preset         + 1) % 2; break;
         case OPT_JIT_ALIGN:      g_jit_align_preset       = (g_jit_align_preset       + 1) % 2; break;
         case OPT_IFB_FLUSH:      g_ifb_flush_preset       = (g_ifb_flush_preset       + 1) % 2; break;
+        case OPT_JIT_NL_LOOP:    g_jit_nl_loop_preset     = (g_jit_nl_loop_preset     + 1) % 2; break;
+        case OPT_JIT_NL_LOOP08:  g_jit_nl_loop08_preset   = (g_jit_nl_loop08_preset   + 1) % 2; break;
+        case OPT_JIT_NL_DIFF:    g_jit_nl_diffuse_preset  = (g_jit_nl_diffuse_preset  + 1) % 2; break;
         case OPT_IFB_PROBE:      g_ifb_probe_preset       = (g_ifb_probe_preset       + 1) % 2; break;
         case OPT_JIT_NEWOPS:     g_jit_newops_preset      = (g_jit_newops_preset      + 1) % 2; break;
         case OPT_JIT_HOTBLOCKS:  g_hotblocks_preset       = (g_hotblocks_preset       + 1) % 2; break;
@@ -7097,6 +7153,9 @@ int main(int argc, wchar *argv[])
     printf("Idle Shinobi   : %s\n", g_idle_shinobi_preset ? "ON (DEBT TIL IRQ)" : "OFF (LEGACY)");
     printf("Idle X3 Back   : %s\n", g_idle_x3_preset ? "ON (X3 BACKWARD)" : "OFF (X30, LEGACY)");
     printf("Idle Skip      : %s\n", g_idle_skip_preset ? "ON (HASH CHECK)" : "OFF (LEGACY)");
+    printf("JIT NL 0.9     : %s\n", g_jit_nl_loop_preset ? "ON (NATIVE)"    : "OFF (LEGACY)");
+    printf("JIT NL 0.8     : %s\n", g_jit_nl_loop08_preset ? "ON (NATIVE)"  : "OFF (LEGACY)");
+    printf("JIT NL DIFF    : %s\n", g_jit_nl_diffuse_preset ? "ON (NATIVE)" : "OFF (LEGACY)");
     printf("MMIO Pair Fix  : %s\n", g_mmio64_fix_preset ? "ON (FRn AT ADDR)" : "OFF (LEGACY)");
     printf("Flash Chip     : %s\n", g_flash_chip_preset ? "ON (AMD COMMANDS)" : "OFF (PLAIN RAM)");
     printf("Flash Save     : %s\n", g_flash_save_preset ? "ON (AT EXIT)" : "OFF (NEVER SAVED)");

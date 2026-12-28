@@ -60,6 +60,8 @@
 #include "wii\wii_fastmem.h"		// PPC-MMU fastmem (FASTMEM preset)
 #include "emitter\PPCEmit\ppc_emitter.h"
 #include "wii_jit_idle.h"
+#include "wii_jit_nlloop.h"	// native NAOMI vertex loop hooks (NL / NL08)
+#include "wii_jit_ndloop.h"	// native NAOMI diffuse loop hook (ND)
 
 // wii_driver.cpp defines its own higher-level wrappers for these names.
 // Undefine any macros from ppc_emitter.h that would clash with the
@@ -3138,6 +3140,90 @@ void sqpc_dump_once()
 	fflush(stdout);
 }
 
+// Native NAOMI vertex loops (wii_jit_nlloop.cpp): emit a hook BEFORE the block
+// bills its cycles. The native loop takes the strips as far as it can, using
+// only the SH4 state in Sh4cntx; when nothing ran, or cycles are left at the
+// loop head, the block's own code follows. Return value is (used << 2) | mode,
+// where used is the SH4-cycle estimate and mode is NL_RTS (at the loop's rts)
+// or NL_HEAD (still at the head).
+extern "C" u32 nl_loop_match(u32 pc);
+extern "C" u32 nl_loop_call(u32 cycles, u32 pc);
+
+static void emit_nl_loop(const DecodedBlock* block,u32 done)
+{
+	reg_flush_all();
+	reg_flush_all_fpu();
+	ppc_ori(ppc_rarg0,ppc_cycles,0);	// mr rarg0,cycles
+	ppc_li(ppc_rarg1,block->start);
+	ppc_call(&nl_loop_call);
+	ppc_cmpi(ppc_cr0,ppc_rrv0,0,0);
+	ppc_label* none=ppc_CreateLabel();
+	ppc_bcx(BO_TRUE,BI_CR0_EQ,0,0,0);	// beq none
+	reg_reload_all();
+	reg_reload_all_fpu();
+	ppc_rlwinmx(ppc_rarg1,ppc_rrv0,30,2,31,0);	// (rv >> 2) & 0x3FFFFFFF: cycles used
+	ppc_subf(ppc_cycles,ppc_rarg1,ppc_cycles);	// ppc_cycles -= used
+	ppc_rlwinmx(ppc_rarg0,ppc_rrv0,0,30,31,0);	// rv & 3: mode
+	ppc_cmpi(ppc_cr0,ppc_rarg0,NL_RTS,0);
+	ppc_label* head=ppc_CreateLabel();
+	ppc_bcx(BO_FALSE,BI_CR0_EQ,0,0,0);	// bne head
+	DoStatic(block->start+done);		// loop finished: link to its rts
+	head->MarkLabel();
+	ppc_cmpi(ppc_cr0,ppc_cycles,0,0);
+	ppc_label* left=ppc_CreateLabel();
+	ppc_bcx(BO_FALSE,BI_CR0_LT,0,0,0);	// bge left
+	ppc_li(ppc_next_pc,block->start);
+	ppc_jump(loop_do_update_write);		// slice exhausted at the head
+	left->MarkLabel();
+	none->MarkLabel();
+}
+
+// Native NAOMI diffuse loop (wii_jit_nlloop.cpp): as emit_nl_loop, but the
+// native loop may also stop at the other head of the loop, through next_pc.
+extern "C" u32 nd_loop_match(u32 pc, u32* done);
+extern "C" u32 nd_loop_call(u32 cycles, u32 pc, u32 head);
+
+static void emit_dd_loop(const DecodedBlock* block,u32 head,u32 done)
+{
+	reg_flush_all();
+	reg_flush_all_fpu();
+	ppc_ori(ppc_rarg0,ppc_cycles,0);	// mr rarg0,cycles
+	ppc_li(ppc_rarg1,block->start);
+	ppc_li(ppc_rarg2,head);
+	ppc_call(&nd_loop_call);
+	ppc_cmpi(ppc_cr0,ppc_rrv0,0,0);
+	ppc_label* none=ppc_CreateLabel();
+	ppc_bcx(BO_TRUE,BI_CR0_EQ,0,0,0);	// beq none
+	reg_reload_all();
+	reg_reload_all_fpu();
+	ppc_rlwinmx(ppc_rarg1,ppc_rrv0,30,2,31,0);	// cycles used
+	ppc_subf(ppc_cycles,ppc_rarg1,ppc_cycles);	// ppc_cycles -= used
+	ppc_rlwinmx(ppc_rarg0,ppc_rrv0,0,30,31,0);	// mode
+	ppc_cmpi(ppc_cr0,ppc_rarg0,2,0);
+	ppc_label* more=ppc_CreateLabel();
+	ppc_bcx(BO_FALSE,BI_CR0_EQ,0,0,0);	// bne more
+	DoStatic(done);				// loop's end
+	more->MarkLabel();
+	ppc_cmpi(ppc_cr0,ppc_rarg0,3,0);
+	ppc_label* own=ppc_CreateLabel();
+	ppc_bcx(BO_TRUE,BI_CR0_EQ,0,0,0);	// beq own (same head)
+	ppc_sh_load(ppc_next_pc,reg_nextpc);	// other head
+	ppc_cmpi(ppc_cr0,ppc_cycles,0,0);
+	ppc_label* time=ppc_CreateLabel();
+	ppc_bcx(BO_FALSE,BI_CR0_LT,0,0,0);	// bge time
+	ppc_jump(loop_do_update_write);
+	time->MarkLabel();
+	ppc_jump(loop_no_update);
+	own->MarkLabel();
+	ppc_cmpi(ppc_cr0,ppc_cycles,0,0);
+	ppc_label* left=ppc_CreateLabel();
+	ppc_bcx(BO_FALSE,BI_CR0_LT,0,0,0);	// bge left
+	ppc_li(ppc_next_pc,block->start);
+	ppc_jump(loop_do_update_write);
+	left->MarkLabel();
+	none->MarkLabel();
+}
+
 // ngen_CompileBlock: Main Block Compilation Loop
 DynarecCodeEntry* ngen_Compile(DecodedBlock* block,bool force_checks)
 {
@@ -3163,6 +3249,15 @@ DynarecCodeEntry* ngen_Compile(DecodedBlock* block,bool force_checks)
 	DynarecCodeEntry* rv=(DynarecCodeEntry*)emit_GetCCPtr();
 
 	ColdReset();          // mem-op cold (slow) fragments deferred to block end
+
+	// Native NAOMI vertex loops: run the recognised loop from its head before
+	// the block bills its own cycles. All three presets default ON.
+	if (const u32 done=nl_loop_match(block->start))
+		emit_nl_loop(block,done);
+	u32 nd_done;
+	if (const u32 head=nd_loop_match(block->start,&nd_done))
+		emit_dd_loop(block,head,nd_done);
+
 	ngen_Begin(block,force_checks);
 
 	// JIT_HOTBLOCKS: bump this block's execution counter. Emitted AFTER

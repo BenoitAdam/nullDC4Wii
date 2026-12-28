@@ -3461,6 +3461,25 @@ char fps_text[512];
 struct VertexDecoder;
 FifoSplitter<VertexDecoder> TileAccel;
 
+// Native NAOMI vertex loops (wii/dc/sh4/rec_v2/wii_jit_nlloop.cpp): the JIT's
+// native loop batches 32-byte vertex records and feeds them through libPvr_TaDMA
+// only while the TA decoder is in the plain 32-byte polygon vertex state. That
+// means TaCmd is ta_main and VerxexDataFP is one of the SZ32 ta_poly_data
+// handlers; 64-byte vertex handlers, sprites and modifier volumes return 0 so
+// the JIT's normal SQ path handles them one record at a time.
+extern "C" int ta_native_vtx32_ready(void)
+{
+  typedef FifoSplitter<VertexDecoder> FS;
+  if (TaCmd != FS::ta_main)
+    return 0;
+  TaListFP* fp = FS::VerxexDataFP;
+  return fp == FS::ta_poly_data<0, SZ32>  || fp == FS::ta_poly_data<1, SZ32>  ||
+         fp == FS::ta_poly_data<2, SZ32>  || fp == FS::ta_poly_data<3, SZ32>  ||
+         fp == FS::ta_poly_data<4, SZ32>  || fp == FS::ta_poly_data<7, SZ32>  ||
+         fp == FS::ta_poly_data<8, SZ32>  || fp == FS::ta_poly_data<9, SZ32>  ||
+         fp == FS::ta_poly_data<10, SZ32> ? 1 : 0;
+}
+
 union _ISP_BACKGND_T_type
 {
   struct
