@@ -4,6 +4,7 @@
 #include "maple_devs.h"
 #include "maple_cfg.h"
 #include "pad_variants.h"
+#include "config/config.h"
 #include <time.h>
 
 const char* maple_sega_controller_name = "Dreamcast Controller";
@@ -13,6 +14,7 @@ const char* maple_sega_mouse_name = "Emulated Dreamcast Mouse";
 const char* maple_sega_dreameye_name_1 = "Dreamcast Camera Flash  Devic";
 const char* maple_sega_dreameye_name_2 = "Dreamcast Camera Flash LDevic";
 const char* maple_sega_mic_name = "MicDevice for Dreameye";
+const char* maple_sega_purupuru_name = "Puru Puru Pack";
 
 const char* maple_sega_brand = "Produced By or Under License From SEGA ENTERPRISES,LTD.";
 
@@ -656,6 +658,277 @@ struct maple_sega_vmu: maple_base
 	}	
 };
 
+/*
+	Sega Dreamcast Jump Pack (Puru Puru Pack)
+	Follows Flycast's maple_sega_purupuru. The game's vibration command goes to
+	config->SetVibration(), which drives the pads' motors (drkMapleRumble.cpp).
+*/
+struct maple_sega_purupuru : maple_base
+{
+	u16 AST = 19;			// auto-stop time, in quarter seconds
+	u16 AST_ms = 5000;
+	u32 VIBSET = 0;
+
+	virtual u32 dma(u32 cmd)
+	{
+		switch (cmd)
+		{
+		case MDC_DeviceRequest:
+		case MDC_AllStatusReq:
+			//caps
+			//4
+			w32(MFID_8_Vibration);
+
+			//struct data
+			//3*4
+			w32(0x00000101);
+			w32(0);
+			w32(0);
+
+			//1	area code
+			w8(0xFF);
+			//1	direction
+			w8(0);
+
+			wstr(maple_sega_purupuru_name,30);
+			wstr(maple_sega_brand,60);
+
+			//2 standby current (20 mA)
+			w16(0x00C8);
+			//2 maximum current (160 mA)
+			w16(0x0640);
+
+			if (cmd == MDC_AllStatusReq)
+			{
+				const char* extra = "Version 1.000,1998/11/10,315-6211-AH   ,Vibration Motor:1,Fm:4 - 30Hz,Pow:7     ";
+				wptr(extra, strlen(extra));
+				return MDRS_DeviceStatusAll;
+			}
+			return MDRS_DeviceStatus;
+
+		//last vibration command
+		case MDCF_GetCondition:
+			w32(MFID_8_Vibration);
+			w32(VIBSET);
+			return MDRS_DataTransfer;
+
+		case MDCF_GetMediaInfo:
+			w32(MFID_8_Vibration);
+			// PuruPuru vib specs
+			w32(0x3B07E010);
+			return MDRS_DataTransfer;
+
+		case MDCF_BlockRead:
+			w32(MFID_8_Vibration);
+			w32(0);
+			w16(2);
+			w16(AST);
+			return MDRS_DataTransfer;
+
+		case MDCF_BlockWrite:
+			{
+				// function, pt/phase/block, 2 bytes, then the auto-stop time
+				r32();
+				r32();
+				r8();
+				r8();
+				AST = r8();
+				AST_ms = AST * 250 + 250;
+			}
+			return MDRS_DeviceReply;
+
+		case MDCF_SetCondition:
+			{
+				r32();			// function
+				VIBSET = r32();
+
+				u32 POW_POS = (VIBSET >> 8) & 0x7;
+				u32 POW_NEG = (VIBSET >> 12) & 0x7;
+				u32 FREQ = (VIBSET >> 16) & 0xFF;
+				s32 INC = (VIBSET >> 24) & 0xFF;
+				if (VIBSET & 0x8000)			// INH
+					INC = -INC;
+				else if (!(VIBSET & 0x0800))	// EXH
+					INC = 0;
+				bool CNT = (VIBSET & 1) != 0;
+				u32 POW_MAX = POW_POS > POW_NEG ? POW_POS : POW_NEG;
+				s32 INC_ABS = INC < 0 ? -INC : INC;
+
+				float power = (POW_POS + POW_NEG) / 7.0f;
+				if (power > 1.0f)
+					power = 1.0f;
+
+				u32 duration_ms;
+				if (FREQ > 0 && (!CNT || INC))
+				{
+					u32 d = 1000 * (INC ? INC_ABS * POW_MAX : 1) / FREQ;
+					duration_ms = d < AST_ms ? d : AST_ms;
+				}
+				else
+					duration_ms = AST_ms;
+
+				float inclination;
+				if (INC == 0 || power == 0)
+					inclination = 0.0f;
+				else
+					inclination = FREQ / (1000.0f * INC * POW_MAX);
+
+				config->SetVibration(power, inclination, duration_ms);
+			}
+			return MDRS_DeviceReply;
+
+		case MDC_DeviceReset:
+		case MDC_DeviceKill:
+			return MDRS_DeviceReply;
+
+		default:
+			printf("maple_sega_purupuru: unknown command %d\n", cmd);
+			return MDRE_UnknownCmd;
+		}
+	}
+};
+
+// ============================================================================
+// Microphone (Seaman)
+// Maple function: MFID_4_Mic. Follows Flycast's maple_microphone. Sampling is
+// switched on and off by Basic_Control, Get_Sampling_Data returns up to 240
+// 16-bit samples (11025 Hz, or 8000 Hz). The samples come from a USB microphone
+// through drkMapleMic.cpp.
+// ============================================================================
+extern "C" void Mic_Start(int eight_khz);
+extern "C" void Mic_Stop(void);
+extern "C" unsigned int Mic_Read(unsigned char* bytes, unsigned int max_samples);
+
+struct maple_microphone : maple_base
+{
+	u32 gain;
+	bool sampling;
+	bool eight_khz;
+
+	virtual ~maple_microphone()
+	{
+		if (sampling)
+			Mic_Stop();
+	}
+
+	virtual void OnSetup()
+	{
+		gain = 0xf;
+		sampling = false;
+		eight_khz = false;
+	}
+
+	virtual u32 dma(u32 cmd)
+	{
+		switch (cmd)
+		{
+		case MDC_DeviceRequest:
+		case MDC_AllStatusReq:
+			//caps
+			//4
+			w32(MFID_4_Mic);
+
+			//struct data
+			//3*4
+			w32(0xf0000000);
+			w32(0);
+			w32(0);
+
+			//1	area code
+			w8(0xFF);
+			//1	direction
+			w8(0);
+
+			wstr(maple_sega_mic_name, 30);
+			wstr(maple_sega_brand, 60);
+
+			//2 standby current (30 mA)
+			w16(0x012C);
+			//2 maximum current (30 mA)
+			w16(0x012C);
+
+			return cmd == MDC_DeviceRequest ? MDRS_DeviceStatus : MDRS_DeviceStatusAll;
+
+		case MDC_DeviceReset:
+			if (sampling)
+				Mic_Stop();
+			OnSetup();
+			return MDRS_DeviceReply;
+
+		case MDCF_MICControl:
+			{
+				u32 function = r32();
+				if (function != MFID_4_Mic)
+				{
+					printf("maple_microphone: unhandled function %08X\n", function);
+					return MDRE_UnknownFunction;
+				}
+
+				u32 subcommand = r8();
+				u32 dt1 = r8();
+				r16();			// dt23, unused
+
+				switch (subcommand)
+				{
+				case 0x01:		// Get_Sampling_Data
+					{
+						gain = dt1;
+						w32(MFID_4_Mic);
+
+						u8 micdata[240 * 2];
+						memset(micdata, 0, sizeof(micdata));
+						u32 samples = sampling ? Mic_Read(micdata, 240) : 0;
+
+						//32 bit header
+						//status: bit   7      6     5 4      3      2    1    0
+						//        name  EX_BIT SBFOV 0 14LSB1 14LSB0 SMPL ulaw Fs
+						w8((sampling << 2) | eight_khz);
+						w8(gain);
+						w8(0);			// unused
+						w8(samples);	// sample count (max 240)
+
+						wptr(micdata, ((samples + 1) >> 1) << 2);
+
+						return MDRS_DataTransfer;
+					}
+
+				case 0x02:		// Basic_Control
+					eight_khz = ((dt1 >> 2) & 3) == 1;
+					if (((dt1 & 0x80) == 0x80) != sampling)
+					{
+						sampling = (dt1 & 0x80) == 0x80;
+						if (sampling)
+							Mic_Start(eight_khz);
+						else
+							Mic_Stop();
+					}
+					return MDRS_DeviceReply;
+
+				case 0x03:		// AMP_GAIN
+					gain = dt1;
+					return MDRS_DeviceReply;
+
+				case 0x04:		// EXTU_BIT
+				case 0x05:		// Volume_Mode
+				case MDRE_TransminAgain:
+					return MDRS_DeviceReply;
+
+				default:
+					printf("maple_microphone: unhandled subcommand %02X dt1 %02X\n", subcommand, dt1);
+					return MDRE_UnknownFunction;
+				}
+			}
+
+		case MDC_DeviceKill:
+			return MDRS_DeviceReply;
+
+		default:
+			printf("maple_microphone: unknown command %d\n", cmd);
+			return MDRE_UnknownCmd;
+		}
+	}
+};
+
 // ============================================================================
 // External update functions defined in the special device .cpp files.
 // Called once per Maple poll (GetCondition) per active port.
@@ -852,6 +1125,22 @@ struct maple_maracas : maple_base
 // ============================================================================
 const char* maple_sega_keyboard_name_local = "Emulated Dreamcast Keyboard";
 
+// Keyboard layout reported to the game (Flycast's KeyboardLayout numbering):
+// 1=JP 2=US 3=UK 4=GE 5=FR 6=IT 7=SP 8=SW 9=CH 10=NL 11=PT. nullDC.cfg,
+// [nullDC] Keyboard.Layout, default 2 (US). The Japanese release of a typing
+// game may refuse anything but a Japanese keyboard, so this is the knob.
+static u8 keyboard_layout()
+{
+	static s32 layout = -1;
+	if (layout < 0)
+	{
+		layout = cfgLoadInt("nullDC", "Keyboard.Layout", 2);
+		if (layout < 1 || layout > 11)
+			layout = 2;
+	}
+	return (u8)layout;
+}
+
 struct maple_keyboard : maple_base
 {
 	virtual u32 dma(u32 cmd)
@@ -859,23 +1148,40 @@ struct maple_keyboard : maple_base
 		switch (cmd)
 		{
 		case MDC_DeviceRequest:
+		case MDC_AllStatusReq:
+			//caps
+			//4
 			w32(MFID_6_Keyboard);
 
-			// Keyboard capability word (matches real DC keyboard)
-			w32(0x00000002);  // 2-byte LED + 6-byte key array
+			//struct data
+			//3*4 (Flycast maple_keyboard): layout, key count code, 0,
+			//0x80 = the keyboard controls its own LEDs
+			w8(keyboard_layout());
+			switch (keyboard_layout())
+			{
+			case 1:  w8(2); break;	// JP: 92 keys
+			case 2:  w8(5); break;	// US: 104 keys
+			default: w8(6); break;	// others: 105 keys
+			}
+			w8(0);
+			w8(0x80);
 			w32(0);
 			w32(0);
 
+			//1	area code
 			w8(0xFF);
+			//1	direction
 			w8(0);
 
 			wstr(maple_sega_keyboard_name_local, 30);
 			wstr(maple_sega_brand, 60);
 
-			w16(0x0110);
-			w16(0x0200);
+			//2 standby current (43 mA)
+			w16(0x01AE);
+			//2 maximum current (50.1 mA)
+			w16(0x01F5);
 
-			return MDRS_DeviceStatus;
+			return cmd == MDC_DeviceRequest ? MDRS_DeviceStatus : MDRS_DeviceStatusAll;
 
 		case MDCF_GetCondition:
 			{
@@ -905,9 +1211,13 @@ struct maple_keyboard : maple_base
 			}
 			return MDRS_DataTransfer;
 
+		case MDC_DeviceReset:
+		case MDC_DeviceKill:
+			return MDRS_DeviceReply;
+
 		default:
 			printf("maple_keyboard: unknown command %d\n", cmd);
-			return MDRE_UnknownFunction;
+			return MDRE_UnknownCmd;
 		}
 	}
 };
@@ -1074,6 +1384,14 @@ maple_device* maple_Create(MapleDeviceType type)
 
 	case MDT_SegaVMU:
 		rv = new maple_sega_vmu();
+		break;
+
+	case MDT_PurupuruPack:
+		rv = new maple_sega_purupuru();
+		break;
+
+	case MDT_Microphone:
+		rv = new maple_microphone();
 		break;
 
 	case MDT_LightGun:

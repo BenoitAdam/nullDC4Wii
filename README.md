@@ -38,6 +38,7 @@ a fork from https://github.com/skmp/nullDCe
 **Test with Castlevania Resurrection and Sega Tetris to begin with**
 
 Put your folders with GDI in this directory. CDI also works
+**Redump GD-ROM dumps** (a `.cue` sheet with one `.bin` per track, as Redump distributes Dreamcast discs) load too: pick the `.cue`, keep the `.bin` files next to it. Only GD-ROM sheets (with the `REM HIGH-DENSITY AREA` line) are taken, not multi-session ones. The track layout follows Flycast; the parser is covered by a host test, see `tests/cue_core_test.cpp`.
 
 Might work for ISO / BIN / CUE / NRG / MDS
 
@@ -142,6 +143,27 @@ A console with no Gamecube ports (Wii Family Edition, Wii Mini, Wii U vWii) can
 therefore not enable DS3 support.
 
 
+### Jump Pack (rumble)
+In the CONTROLS menu, set **SLOT 2 PACK** to **JUMP PACK** and the second expansion slot of each standard
+controller holds a Puru Puru pack instead of the second VMU (slot 1 keeps its VMU). The game's vibration
+commands then rumble that player's Wiimote, GameCube pad and DualShock 3 (when DS3 support was switched on at
+boot). Strength below full is made by switching the motor on for that share of the time. A game preset can set it
+with `slot2=jump_pack` in `game_presets.cfg` (`slot2=vmu` resets it). The shaping is covered by a host test that
+needs no Wii toolchain: see `tests/rumble_core_test.cpp`.
+### Microphone (Seaman)
+Plug a USB microphone into the Wii (any USB Audio Class microphone, the kind that needs no driver on a PC; it is
+read at its own rate and converted to the 11025 Hz the game asks for) and set **SLOT 2 PACK** to **MIC (USB/WII SPEAK)** in the CONTROLS menu: player 1's second expansion slot then holds the Dreamcast microphone. A game preset
+can set it with `slot2=mic`. The microphone is looked for when the game starts listening, and again every two
+seconds, so it can be plugged in late.
+
+The **Wii Speak** works as well. It is not a USB audio device and needs Nintendo's PMIC firmware every time it starts,
+which is not part of this program: copy it next to the program as `pmic_firm.bin` (libwiiinput's
+`make firmware SDK=/path/to/RVL_SDK/RVL/lib/pmic.a` extracts it from your own RVL SDK). With that file there and a Wii
+Speak plugged in, it is used in place of a USB microphone, and it samples at 8000 or 11025 Hz by itself. A Wii Speak
+that is attached but will not boot is tried again only when the game starts listening again, because booting it takes
+seconds. The sample conversion is covered by a host test that needs no Wii toolchain: see `tests/mic_resample_test.cpp`.
+seconds, so it can be plugged in late. The Wii Speak is not supported (it needs Nintendo's firmware). The sample
+conversion is covered by a host test that needs no Wii toolchain: see `tests/mic_resample_test.cpp`.
 ### USB mouse
 Set **CONTROLLER** to **MOUSE** in the CONTROLS menu and plug a USB mouse into the Wii (it can be plugged in
 later). Left, right and middle button and the wheel are reported like a Dreamcast mouse; the mouse is
@@ -158,6 +180,15 @@ stick works as the stick (past a threshold) next to the D-pad, plus A B C X Y Z 
 slots. The button and wheel logic is covered by a host test that needs no Wii toolchain: see
 `tests/pad_variants_test.cpp`.
 
+### USB keyboard (Typing of the Dead)
+Set **CONTROLLER** to **KEYBOARD** in the CONTROLS menu and plug a USB keyboard into the Wii. It can be
+plugged in or swapped at any time, even while the game runs. The keyboard is player 1's; the other
+players keep the Wiimote D-pad fallback (D-pad = arrows, A = Enter, B = Escape, 1 = Space), because
+the Wii's keyboard library drives one USB keyboard. Wiimote - and + still open the in-game menu.
+The game is told which keyboard it has. The default is a US 104-key keyboard; for another layout (the
+Japanese release of a typing game may insist on a Japanese one) set `Keyboard.Layout` in the `[nullDC]`
+section of `nullDC.cfg`: 1=JP 2=US 3=UK 4=GE 5=FR 6=IT 7=SP 8=SW 9=CH 10=NL 11=PT.
+The key handling is covered by a host test that needs no Wii toolchain: see `tests/usbkbd_core_test.cpp`.
 ### VMU (Memory card)
 
 It seems to be supported, but 1rst you'll need to format the VMU in the bios
@@ -299,6 +330,14 @@ Probably ! Wii U has the additional CPU power we need ! Test the overlocked fowa
 ### Can it read Original games (GD-Rom) ?
 
 The Wii can't read those disc format. Maybe if you change the optical drive and with some code implementation, but that's not worth it.
+
+### Can it read a burned Dreamcast disc from a USB disc drive ?
+
+Yes, for CD-R/CD-RW discs (the self-boot discs a .cdi holds). Plug a USB CD/DVD drive into the Wii, put the disc in,
+and pick **<USB DISC DRIVE>**, the first entry in the games folder. The drive is asked for the disc's table of contents
+and for raw 2352-byte sectors, so a multi-session self-boot disc (audio first, data session second) boots the way its
+.cdi would. It is slower than the SD card, and no game preset is matched since there is no file name. A real GD-ROM is
+not handled. The table-of-contents parsing is covered by a host test that needs no Wii toolchain: see `tests/mmc_core_test.cpp`.
 
 ### Can it read CDI/Utopia disc ?
 
