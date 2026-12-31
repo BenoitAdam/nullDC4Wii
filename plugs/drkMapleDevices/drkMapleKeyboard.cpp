@@ -129,8 +129,17 @@ static void FillWiimoteFallback(u32 port, DC_KeyboardReport *report)
         report->keys[keyIdx++] = HID_KEY_ESCAPE;
     if ((held & WPAD_BUTTON_1)     && keyIdx < 6)
         report->keys[keyIdx++] = HID_KEY_SPACE;
+}
 
-    // Exit combo: opens the in-game overlay menu.
+/**
+ * Exit combo: Wiimote - and + together open the in-game overlay menu (which has
+ * the way out of the game). Polled for the player whatever drives the keys, so
+ * a USB keyboard never takes the exit away.
+ */
+static void PollOverlayCombo(u32 port)
+{
+    WPAD_ScanPads();
+    u32 held = WPAD_ButtonsHeld(port);
     if ((held & WPAD_BUTTON_MINUS) && (held & WPAD_BUTTON_PLUS))
         InGameMenu_RequestOpen();
 }
@@ -161,11 +170,13 @@ void UpdateKeyboardState(u32 port)
     if (port == 0 && UsbKbd_Connected())
     {
         UsbKbd_Snapshot(&kb_report[port].modifiers, kb_report[port].keys);
+        PollOverlayCombo(port);
     }
     else
     {
         // No USB keyboard for this player - use the Wiimote D-pad fallback
         FillWiimoteFallback(port, &kb_report[port]);
+        PollOverlayCombo(port);
     }
 
     // Also mirror minimal navigation into kcode for any maple_cfg code
