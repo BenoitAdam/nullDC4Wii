@@ -38,6 +38,7 @@ a fork from https://github.com/skmp/nullDCe
 **Test with Castlevania Resurrection and Sega Tetris to begin with**
 
 Put your folders with GDI in this directory. CDI also works
+**Redump GD-ROM dumps** (a `.cue` sheet with one `.bin` per track, as Redump distributes Dreamcast discs) load too: pick the `.cue`, keep the `.bin` files next to it. Only GD-ROM sheets (with the `REM HIGH-DENSITY AREA` line) are taken, not multi-session ones. The track layout follows Flycast; the parser is covered by a host test, see `tests/cue_core_test.cpp`.
 
 Might work for ISO / BIN / CUE / NRG / MDS
 
