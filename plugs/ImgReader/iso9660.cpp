@@ -1,4 +1,5 @@
 #include "iso9660.h"
+#include "cue_core.h"   // Redump .cue + .bin GD-ROM dumps, see load_cue()
 #include <unistd.h> // For usleep
 #include <stdlib.h> // malloc, for the DISC BULK READ staging buffer
 
@@ -259,6 +260,26 @@ u32 iso_DriveGetDiscType()
 		return GdRom;
 }
 
+// The two sessions of a GD-ROM (track 1-2, track 3 on), from the track table.
+// Shared by the GDI and the cue loader.
+static void gdi_setup_sessions()
+{
+	const bool toc_fix = get_toc_fix_preset() != 0;
+
+	gdi_ses.SessionCount=2;
+	//session 1 : start @ track 1, and its fad
+	gdi_ses.SessionStart[0]=1;
+	gdi_ses.SessionFAD[0]=gdi_toc.tracks[0].FAD;
+
+
+	//session 2 : start @ track 3, and its fad
+	// TOC_FIX: this line wrote [0] -- session 1 then started at track 3 and
+	// session 2 kept the 0xFF fill. Flycast: 1 and 3.
+	gdi_ses.SessionStart[toc_fix ? 1 : 0]=3;
+	gdi_ses.SessionFAD[1]=gdi_toc.tracks[2].FAD;
+	gdi_ses.SessionsEndFAD=549300;
+}
+
 bool load_gdi(char* file_)
 {
 	char file[512];
@@ -331,23 +352,135 @@ bool load_gdi(char* file_)
 		printf("GDI : single-density lead-out %u (legacy 13085)\n", gdi_sd_leadout);
 	}
 
-	const bool toc_fix = get_toc_fix_preset() != 0;
-
-	gdi_ses.SessionCount=2;
-	//session 1 : start @ track 1, and its fad
-	gdi_ses.SessionStart[0]=1;
-	gdi_ses.SessionFAD[0]=gdi_toc.tracks[0].FAD;
-
-
-	//session 2 : start @ track 3, and its fad
-	// TOC_FIX: this line wrote [0] -- session 1 then started at track 3 and
-	// session 2 kept the 0xFF fill. Flycast: 1 and 3.
-	gdi_ses.SessionStart[toc_fix ? 1 : 0]=3;
-	gdi_ses.SessionFAD[1]=gdi_toc.tracks[2].FAD;
-	gdi_ses.SessionsEndFAD=549300;
+	gdi_setup_sessions();
 
 	return true;
 }
+// ---------------------------------------------------------------------------
+// Redump Dreamcast dumps: a .cue sheet with one .bin per track (GD-ROM).
+// The parsing and the track addresses are in cue_core.h (checked on the host,
+// tests/cue_core_test.cpp); this fills the same track tables load_gdi() does.
+// ---------------------------------------------------------------------------
+static bool cue_track_size(const char* name, uint64_t* size, void* ctx)
+{
+	char path[512];
+	snprintf(path,sizeof(path),"%s%s",(const char*)ctx,name);
+	FILE* f=fopen(path,"rb");
+	if (!f)
+	{
+		printf("CUE : cannot open %s\n",path);
+		return false;
+	}
+	fseek(f,0,SEEK_END);
+	long sz=ftell(f);
+	fclose(f);
+	if (sz<0)
+		return false;
+	*size=(uint64_t)sz;
+	return true;
+}
+
+bool load_cue(char* file)
+{
+	// directory of the cue sheet, with its trailing slash: track files sit next to it
+	char dir[512];
+	snprintf(dir,sizeof(dir),"%s",file);
+	size_t dl=strlen(dir);
+	while (dl>0 && dir[dl-1]!='/' && dir[dl-1]!='\\' && dir[dl-1]!=':')
+		dl--;
+	dir[dl]=0;
+
+	FILE* t=fopen(file,"rb");
+	if (!t)
+		return false;
+	fseek(t,0,SEEK_END);
+	long len=ftell(t);
+	fseek(t,0,SEEK_SET);
+	if (len<=0 || len>=64*1024)
+	{
+		fclose(t);
+		printf("CUE : %s is empty or too big\n",file);
+		return false;
+	}
+	char* text=(char*)malloc((size_t)len+1);
+	CueDisc* cd=(CueDisc*)malloc(sizeof(CueDisc));
+	if (!text || !cd)
+	{
+		fclose(t);
+		free(text);
+		free(cd);
+		return false;
+	}
+	size_t rd=fread(text,1,(size_t)len,t);
+	fclose(t);
+	text[rd]=0;
+
+	bool ok=cue_parse(text,cue_track_size,dir,cd);
+	free(text);
+	if (!ok)
+	{
+		printf("CUE : %s\n",cd->error);
+		free(cd);
+		return false;
+	}
+
+	memset(&gdi_toc,0xFFFFFFFF,sizeof(gdi_toc));
+	memset(&gdi_ses,0xFFFFFFFF,sizeof(gdi_ses));
+	iso_tc=0;
+
+	printf("\nCUE : %d tracks\n",cd->count);
+	for (int i=0;i<cd->count;i++)
+	{
+		const CueTrack* tr=&cd->tracks[i];
+		char path[512];
+		snprintf(path,sizeof(path),"%s%s",dir,tr->file);
+		iso_tracks[i].f=fopen(path,"rb");
+		if (!iso_tracks[i].f)
+		{
+			printf("CUE : cannot open %s\n",path);
+			for (int j=0;j<i;j++)
+				if (iso_tracks[j].f) { fclose(iso_tracks[j].f); iso_tracks[j].f=0; }
+			free(cd);
+			return false;
+		}
+		printf("file %s[%d] : FAD:%u-%u, CTRL : %d, SSIZE :%u,OFFSET:%u\n",
+			tr->file,i+1,(unsigned)tr->startFad,(unsigned)tr->endFad,(int)tr->ctrl,
+			(unsigned)tr->secSize,(unsigned)tr->offset);
+
+		// iso_tracks[].FAD is the LBA (FAD - 150) and offset is where INDEX 01
+		// sits in the file, so a sector reads at (LBA - FAD) * SSIZE + offset
+		iso_tracks[i].FAD=tr->startFad-150;
+		iso_tracks[i].offset=(s32)tr->offset;
+		iso_tracks[i].SectorSize=tr->secSize;
+		iso_tracks[i].ctrl=tr->ctrl;
+
+		gdi_toc.tracks[i].Addr=0;
+		gdi_toc.tracks[i].Control=tr->ctrl;
+		gdi_toc.tracks[i].FAD=tr->startFad;
+	}
+	iso_tc=(u32)cd->count;
+	gdi_toc.LastTrack=iso_tc;
+
+	// single-density lead-out: the FAD after track 2 (cue_core.h knows where it ends)
+	gdi_sd_leadout=cd->tracks[1].endFad+1;
+	printf("CUE : single-density lead-out %u\n",gdi_sd_leadout);
+	free(cd);
+
+	gdi_setup_sessions();
+	return true;
+}
+
+static bool file_has_ext(const char* file,const char* ext)
+{
+	size_t len=strlen(file);
+	if (len<4)
+		return false;
+	for (int i=0;i<4;i++)
+		if (tolower((unsigned char)file[len-4+i])!=ext[i])
+			return false;
+	return true;
+}
+
 bool iso_init(char* file)
 {
 	size_t len=strlen(file);
@@ -356,6 +489,10 @@ bool iso_init(char* file)
 		if (strcmp( &file[len-4],".gdi")==0)    //stricmp on *nix is?
 		{
 			return load_gdi(file);
+		}
+		if (file_has_ext(file,".cue"))
+		{
+			return load_cue(file);
 		}
 	}
 	return false;
