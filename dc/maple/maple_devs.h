@@ -11,6 +11,7 @@ enum MapleDeviceType
 	MDT_Maracas,        // Samba de Amigo maracas       (drkMapleMaracas.cpp)
 	MDT_Keyboard,       // DC keyboard / Typing of Dead (drkMapleKeyboard.cpp)
 	MDT_FishingRod,     // Sega Bass Fishing rod         (drkMapleFishingRod.cpp)
+	MDT_Mouse,          // DC mouse, from a USB mouse    (drkMapleMouse.cpp)
 
 	MDT_Count
 };
