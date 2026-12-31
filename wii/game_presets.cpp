@@ -1321,14 +1321,17 @@
                                 game, or picked by hand on the CONTROLS menu,
                                 stayed active for every game chosen afterwards
                                 in the same session.
-        slot2=vmu           <- vmu/jump_pack, what sits in the second
+        slot2=vmu           <- vmu/jump_pack/mic, what sits in the second
                                 expansion slot of each standard controller
                                 (the first always holds a VMU). jump_pack is
                                 the Puru Puru pack: the game's vibration
                                 commands rumble that player's Wiimote,
                                 GameCube pad or DualShock 3 (see main.cpp
-                                g_slot2_preset, drkMapleRumble.cpp). vmu
-                                (default) is the legacy two-VMU setup.
+                                g_slot2_preset, drkMapleRumble.cpp). mic is
+                                the DC microphone (Seaman) in player 1's
+                                slot, fed by a USB microphone
+                                (drkMapleMic.cpp). vmu (default) is the
+                                legacy two-VMU setup.
                                 [default] sets slot2=vmu so one game's pack
                                 does not stay in the slot for the next.
         layout_chuchu=on    <- on/off, ChuChu Rocket special controller
@@ -1703,7 +1706,7 @@ struct GamePreset
     int render_to_texture;
     int split_screen;
     int layout; // -1=not set, 0=SPECIAL_LAYOUT_OFF, 1=SPECIAL_LAYOUT_CHUCHU (see main.cpp)
-    int slot2;  // -1=not set, 0=VMU, 1=JUMP PACK (see main.cpp g_slot2_preset)
+    int slot2;  // -1=not set, 0=VMU, 1=JUMP PACK, 2=MICROPHONE (see main.cpp g_slot2_preset)
     int mipmap;
     int seam_fix;
     int fog;
@@ -2051,9 +2054,10 @@ static int parse_layout(const char* v)
     return -1;
 }
 
-// Expansion slot 2 pack: vmu / jump_pack (see main.cpp SLOT2_*).
+// Expansion slot 2 pack: vmu / jump_pack / mic (see main.cpp SLOT2_*).
 static int parse_slot2(const char* v)
 {
+    if (key_eq(v, "mic")       || key_eq(v, "microphone") || strcmp(v, "2") == 0) return 2;
     if (key_eq(v, "jump_pack") || key_eq(v, "jumppack") || key_eq(v, "jump") ||
         key_eq(v, "rumble")    || key_eq(v, "purupuru") || strcmp(v, "1") == 0) return 1;
     if (key_eq(v, "vmu")       || key_eq(v, "off")      || key_eq(v, "no") ||

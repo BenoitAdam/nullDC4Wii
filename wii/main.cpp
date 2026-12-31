@@ -417,10 +417,12 @@ extern "C" {
 // What sits in the second expansion slot of each standard Dreamcast controller
 // (the first always holds a VMU). 0=VMU (the legacy setup), 1=JUMP PACK: the
 // Puru Puru pack, whose vibration commands rumble the player's Wiimote,
-// GameCube pad or DualShock 3 (drkMapleRumble.cpp). Only the standard
-// controller has expansion slots. Read by dc/maple/maple_cfg.cpp.
-enum { SLOT2_VMU = 0, SLOT2_JUMP_PACK = 1, SLOT2_COUNT };
-static const char *kSlot2Names[SLOT2_COUNT] = { "VMU", "JUMP PACK (RUMBLE)" };
+// GameCube pad or DualShock 3 (drkMapleRumble.cpp). 2=MICROPHONE: the DC
+// microphone (Seaman) in player 1's slot, fed by a USB microphone
+// (drkMapleMic.cpp). Only the standard controller has expansion slots. Read by
+// dc/maple/maple_cfg.cpp.
+enum { SLOT2_VMU = 0, SLOT2_JUMP_PACK = 1, SLOT2_MIC = 2, SLOT2_COUNT };
+static const char *kSlot2Names[SLOT2_COUNT] = { "VMU", "JUMP PACK (RUMBLE)", "MICROPHONE (USB)" };
 int g_slot2_preset = SLOT2_VMU;
 
 extern "C" {
@@ -6408,7 +6410,8 @@ bool displayControlsMenu()
     printf("%s SLOT 2 PACK     : [< %-20s >]%s\n",
            (selectedRow == CTRL_SLOT2) ? MENU_CURSOR : MENU_NOCURSOR,
            kSlot2Names[g_slot2_preset],
-           g_controller_type != 0 ? " (STANDARD pad only)" : "");
+           g_controller_type != 0 ? " (STANDARD pad only)"
+             : (g_slot2_preset == SLOT2_MIC ? " (player 1, e.g. Seaman)" : ""));
 
     // --- Row 9: Wii U GamePad status (display only) ---
     printf(MENU_PLAIN "    WII U GAMEPAD    : %s\n",

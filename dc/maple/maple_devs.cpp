@@ -739,6 +739,147 @@ struct maple_sega_purupuru : maple_base
 };
 
 // ============================================================================
+// Microphone (Seaman)
+// Maple function: MFID_4_Mic. Follows Flycast's maple_microphone. Sampling is
+// switched on and off by Basic_Control, Get_Sampling_Data returns up to 240
+// 16-bit samples (11025 Hz, or 8000 Hz). The samples come from a USB microphone
+// through drkMapleMic.cpp.
+// ============================================================================
+extern "C" void Mic_Start(int eight_khz);
+extern "C" void Mic_Stop(void);
+extern "C" unsigned int Mic_Read(unsigned char* bytes, unsigned int max_samples);
+
+struct maple_microphone : maple_base
+{
+	u32 gain;
+	bool sampling;
+	bool eight_khz;
+
+	virtual ~maple_microphone()
+	{
+		if (sampling)
+			Mic_Stop();
+	}
+
+	virtual void OnSetup()
+	{
+		gain = 0xf;
+		sampling = false;
+		eight_khz = false;
+	}
+
+	virtual u32 dma(u32 cmd)
+	{
+		switch (cmd)
+		{
+		case MDC_DeviceRequest:
+		case MDC_AllStatusReq:
+			//caps
+			//4
+			w32(MFID_4_Mic);
+
+			//struct data
+			//3*4
+			w32(0xf0000000);
+			w32(0);
+			w32(0);
+
+			//1	area code
+			w8(0xFF);
+			//1	direction
+			w8(0);
+
+			wstr(maple_sega_mic_name, 30);
+			wstr(maple_sega_brand, 60);
+
+			//2 standby current (30 mA)
+			w16(0x012C);
+			//2 maximum current (30 mA)
+			w16(0x012C);
+
+			return cmd == MDC_DeviceRequest ? MDRS_DeviceStatus : MDRS_DeviceStatusAll;
+
+		case MDC_DeviceReset:
+			if (sampling)
+				Mic_Stop();
+			OnSetup();
+			return MDRS_DeviceReply;
+
+		case MDCF_MICControl:
+			{
+				u32 function = r32();
+				if (function != MFID_4_Mic)
+				{
+					printf("maple_microphone: unhandled function %08X\n", function);
+					return MDRE_UnknownFunction;
+				}
+
+				u32 subcommand = r8();
+				u32 dt1 = r8();
+				r16();			// dt23, unused
+
+				switch (subcommand)
+				{
+				case 0x01:		// Get_Sampling_Data
+					{
+						gain = dt1;
+						w32(MFID_4_Mic);
+
+						u8 micdata[240 * 2];
+						memset(micdata, 0, sizeof(micdata));
+						u32 samples = sampling ? Mic_Read(micdata, 240) : 0;
+
+						//32 bit header
+						//status: bit   7      6     5 4      3      2    1    0
+						//        name  EX_BIT SBFOV 0 14LSB1 14LSB0 SMPL ulaw Fs
+						w8((sampling << 2) | eight_khz);
+						w8(gain);
+						w8(0);			// unused
+						w8(samples);	// sample count (max 240)
+
+						wptr(micdata, ((samples + 1) >> 1) << 2);
+
+						return MDRS_DataTransfer;
+					}
+
+				case 0x02:		// Basic_Control
+					eight_khz = ((dt1 >> 2) & 3) == 1;
+					if (((dt1 & 0x80) == 0x80) != sampling)
+					{
+						sampling = (dt1 & 0x80) == 0x80;
+						if (sampling)
+							Mic_Start(eight_khz);
+						else
+							Mic_Stop();
+					}
+					return MDRS_DeviceReply;
+
+				case 0x03:		// AMP_GAIN
+					gain = dt1;
+					return MDRS_DeviceReply;
+
+				case 0x04:		// EXTU_BIT
+				case 0x05:		// Volume_Mode
+				case MDRE_TransminAgain:
+					return MDRS_DeviceReply;
+
+				default:
+					printf("maple_microphone: unhandled subcommand %02X dt1 %02X\n", subcommand, dt1);
+					return MDRE_UnknownFunction;
+				}
+			}
+
+		case MDC_DeviceKill:
+			return MDRS_DeviceReply;
+
+		default:
+			printf("maple_microphone: unknown command %d\n", cmd);
+			return MDRE_UnknownCmd;
+		}
+	}
+};
+
+// ============================================================================
 // External update functions defined in the special device .cpp files.
 // Called once per Maple poll (GetCondition) per active port.
 // ============================================================================
@@ -1197,6 +1338,10 @@ maple_device* maple_Create(MapleDeviceType type)
 
 	case MDT_PurupuruPack:
 		rv = new maple_sega_purupuru();
+		break;
+
+	case MDT_Microphone:
+		rv = new maple_microphone();
 		break;
 
 	case MDT_LightGun:
