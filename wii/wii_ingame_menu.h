@@ -82,6 +82,11 @@ int InGameMenu_SuppressInput(void);
 // stopped polling Maple.
 int InGameMenu_NeedsHostPoll(void);
 
+// On-screen keyboard (opened from the top level for CONTROLLER = KEYBOARD). While
+// it is active the renderer draws InGameMenu_OskLine(0..) instead of the rows.
+int InGameMenu_OskActive(void);
+int InGameMenu_OskLine(int index, char *out, int cap); // length, or -1 past the end
+
 // Dynamic row view for the software XFB renderer. All strings are static and
 // must not be freed. GetRowValue() returns "" for an action row and ">" for a
 // submenu row; for an option row it returns the formatted value.

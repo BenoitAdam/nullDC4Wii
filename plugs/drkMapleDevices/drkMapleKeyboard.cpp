@@ -35,6 +35,7 @@
 #include <wiiuse/wpad.h>
 #include "dc/dc.h"
 #include "wii_usbkbd.h"          // USB keyboard (libwiikeyboard)
+#include "osk_core.h"            // on-screen keyboard: queued text typed as key presses
 #include "wii/wii_ingame_menu.h" // in-game overlay menu opened by the exit combo
 
 // ============================================================================
@@ -152,6 +153,15 @@ static void PollOverlayCombo(u32 port)
  *
  * @param port  DC controller port (0 = P1, 1 = P2)
  */
+// Text queued by the on-screen keyboard (the overlay menu), typed into player
+// 1's keyboard a key at a time. Everything here runs on the emulation thread.
+static OskTyper s_typer;
+
+extern "C" int OskTyper_PushText(const char* text)
+{
+    return osk_typer_push(&s_typer, text);
+}
+
 void UpdateKeyboardState(u32 port)
 {
     if (port >= MAX_KB_PLAYERS || port >= (u32)get_player_count())
@@ -178,6 +188,11 @@ void UpdateKeyboardState(u32 port)
         FillWiimoteFallback(port, &kb_report[port]);
         PollOverlayCombo(port);
     }
+
+    // Text from the on-screen keyboard goes on top of whatever else is held. It
+    // waits while the overlay is open (the early return above).
+    if (port == 0)
+        osk_typer_poll(&s_typer, &kb_report[0].modifiers, kb_report[0].keys);
 
     // Also mirror minimal navigation into kcode for any maple_cfg code
     // that still reads the standard button state:
