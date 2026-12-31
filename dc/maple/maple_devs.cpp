@@ -3,6 +3,7 @@
 #include "maple_helper.h"
 #include "maple_devs.h"
 #include "maple_cfg.h"
+#include "pad_variants.h"
 #include <time.h>
 
 const char* maple_sega_controller_name = "Dreamcast Controller";
@@ -150,6 +151,25 @@ struct maple_base: maple_device
 */
 struct maple_sega_controller: maple_base
 {
+	// What differs between the standard pad and its Racing Controller / ASCII
+	// stick variants (pad_variants.h). The defaults are the standard pad, byte
+	// for byte what this used to write.
+	virtual u32 get_capabilities() { return 0xfe060f00; }
+	virtual const char* get_device_name() { return maple_sega_controller_name; }
+	virtual u16 get_device_current(int get_max) { return get_max ? 0x01F4 : 0x01AE; }
+	virtual u16 get_buttons(const PlainJoystickState& pjs) { return pjs.kcode; }
+	virtual u8 get_axis(int index, const PlainJoystickState& pjs)
+	{
+		switch (index)
+		{
+		case 0:  return pjs.trigger[PJTI_R];
+		case 1:  return pjs.trigger[PJTI_L];
+		case 2:  return pjs.joy[PJAI_X1];
+		case 3:  return pjs.joy[PJAI_Y1];
+		default: return 0x80;	// not used
+		}
+	}
+
 	virtual u32 dma(u32 cmd)
 	{
 		//printf("maple_sega_controller::dma Called 0x%X;Command %d\n",device_instance->port,Command);
@@ -162,7 +182,7 @@ struct maple_sega_controller: maple_base
 
 			//struct data
 			//3*4
-			w32( 0xfe060f00);
+			w32(get_capabilities());
 			w32( 0);
 			w32( 0);
 
@@ -173,16 +193,16 @@ struct maple_sega_controller: maple_base
 			w8(0);
 			
 			//30
-			wstr(maple_sega_controller_name,30);
+			wstr(get_device_name(),30);
 
 			//60
 			wstr(maple_sega_brand,60);
 
 			//2
-			w16(0x01AE); 
+			w16(get_device_current(0));
 
 			//2
-			w16(0x01F4);
+			w16(get_device_current(1));
 
 			return MDRS_DeviceStatus;
 
@@ -197,26 +217,11 @@ struct maple_sega_controller: maple_base
 
 				//state data
 				//2 key code
-				w16(pjs.kcode);
+				w16(get_buttons(pjs));
 
-				//trigers
-				//1 R
-				w8(pjs.trigger[PJTI_R]);
-				//1 L
-				w8(pjs.trigger[PJTI_L]);
-
-				//joyx
-				//1
-				w8(pjs.joy[PJAI_X1]);
-				//joyy
-				//1
-				w8(pjs.joy[PJAI_Y1]);
-
-				//not used
-				//1
-				w8(0x80);
-				//1
-				w8(0x80);
+				//6 analog axes: R trigger, L trigger, joy X, joy Y, then 2 not used
+				for (int axis = 0; axis < 6; axis++)
+					w8(get_axis(axis, pjs));
 			}
 
 		return MDRS_DataTransfer;
@@ -226,6 +231,51 @@ struct maple_sega_controller: maple_base
 			return MDRE_UnknownFunction;
 		}
 	}	
+};
+
+/*
+	Racing Controller and ASCII arcade stick: the standard pad with another
+	description and report, read from the same input (pad_variants.h, after
+	Flycast's maple_racing_controller and maple_ascii_stick).
+*/
+const char* maple_racing_controller_name = "Racing Controller";
+const char* maple_ascii_stick_name = "ASCII STICK";
+
+static_assert(PADV_DPAD_UP == PJBI_DPAD_UP && PADV_DPAD_DOWN == PJBI_DPAD_DOWN &&
+              PADV_DPAD_LEFT == PJBI_DPAD_LEFT && PADV_DPAD_RIGHT == PJBI_DPAD_RIGHT,
+              "pad_variants.h and PlainJoystickState disagree on the d-pad bits");
+
+struct maple_racing_controller : maple_sega_controller
+{
+	virtual u32 get_capabilities() { return PADV_RACING_CAPS; }
+	virtual const char* get_device_name() { return maple_racing_controller_name; }
+	virtual u16 get_device_current(int get_max) { return get_max ? 0x0226 : 0x01B8; }	// 55 mA, standby 44 mA
+	virtual u16 get_buttons(const PlainJoystickState& pjs)
+	{
+		return padv_racing_buttons(pjs.kcode, pjs.joy[PJAI_X1]);
+	}
+	virtual u8 get_axis(int index, const PlainJoystickState& pjs)
+	{
+		switch (index)
+		{
+		case 0:  return pjs.trigger[PJTI_R];	// A1: lever, 0 at rest
+		case 1:  return pjs.trigger[PJTI_L];	// A2: lever, 0 at rest
+		case 2:  return pjs.joy[PJAI_X1];	// A3: the wheel, 0x80 at rest
+		default: return 0x80;
+		}
+	}
+};
+
+struct maple_ascii_stick : maple_sega_controller
+{
+	virtual u32 get_capabilities() { return PADV_ASCII_CAPS; }
+	virtual const char* get_device_name() { return maple_ascii_stick_name; }
+	virtual u16 get_device_current(int get_max) { return get_max ? 0x0172 : 0x010E; }	// 37 mA, standby 27 mA
+	virtual u16 get_buttons(const PlainJoystickState& pjs)
+	{
+		return padv_ascii_buttons(pjs.kcode, pjs.joy[PJAI_X1], pjs.joy[PJAI_Y1]);
+	}
+	virtual u8 get_axis(int, const PlainJoystickState&) { return 0x80; }
 };
 
 /*
@@ -1044,6 +1094,14 @@ maple_device* maple_Create(MapleDeviceType type)
 
 	case MDT_Mouse:
 		rv = new maple_mouse();
+		break;
+
+	case MDT_RacingController:
+		rv = new maple_racing_controller();
+		break;
+
+	case MDT_AsciiStick:
+		rv = new maple_ascii_stick();
 		break;
 
 	default:

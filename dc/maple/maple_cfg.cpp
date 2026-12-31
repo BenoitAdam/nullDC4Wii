@@ -25,7 +25,7 @@ void InitFishingRod(void);
 void InitMouse(void);
 
 // Controller type selection set by main.cpp options menu
-extern "C" int get_controller_type();  // 0=standard 1=lightgun 2=maracas 3=keyboard 4=fishing 5=mouse
+extern "C" int get_controller_type();  // 0=standard 1=lightgun 2=maracas 3=keyboard 4=fishing 5=mouse 6=racing 7=arcade stick
 
 extern u16 kcode[4];
 extern u32 vks[4];
@@ -175,6 +175,8 @@ static MapleDeviceType mcfg_GetControllerDeviceType()
 	case 3:  return MDT_Keyboard;
 	case 4:  return MDT_FishingRod;
 	case 5:  return MDT_Mouse;
+	case 6:  return MDT_RacingController;
+	case 7:  return MDT_AsciiStick;
 	default: return MDT_SegaController;
 	}
 }
@@ -222,7 +224,11 @@ extern "C" int get_player_count();
 void mcfg_CreateDevices()
 {
 	MapleDeviceType ctrlType = mcfg_GetControllerDeviceType();
-	bool isStandard = (ctrlType == MDT_SegaController);
+	// The Racing Controller and the arcade stick have VMU slots like the standard
+	// pad (a racing game still has to save), the other special devices do not.
+	bool isStandard = (ctrlType == MDT_SegaController ||
+	                   ctrlType == MDT_RacingController ||
+	                   ctrlType == MDT_AsciiStick);
 
 	// One-time hardware / data-format initialisation
 	mcfg_InitSpecialDevice();
