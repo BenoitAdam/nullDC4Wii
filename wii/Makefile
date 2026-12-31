@@ -54,6 +54,7 @@ SOURCES     += ../plugs/libwiidrc/ # Wii U GamePad (DRC) support in vWii mode
 SOURCES     += ../plugs/libsicksaxis/libsicksaxis/ # Sixaxis/DualShock3 (USB) support
 SOURCES     += ../plugs/libusbcd/ # USB CD/DVD drive (raw MMC reads) for burned discs
 SOURCES     += ../plugs/libusbmic/ # USB Audio Class microphone (Seaman)
+SOURCES     += ../plugs/libwiispeak/ # Wii Speak (Seaman), needs the user's pmic_firm.bin
 
 #--- Wii Specific & GUI ---
 SOURCES     += ../wii/
