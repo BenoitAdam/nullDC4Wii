@@ -13,19 +13,18 @@
 //   The DC keyboard is essentially a USB HID keyboard at the Maple level.
 //
 // Wii implementation notes:
-//   libogc provides USB HID keyboard access through the usbkeyboard / USB HID API.
-//   We read raw HID key codes and translate them directly to DC key codes.
-//   DC key codes ARE USB HID key codes — same standard — so translation is 1:1
-//   for the standard ASCII range.  Special keys (function keys, numpad, etc.)
-//   are also identical.
+//   wii_usbkbd.cpp reads the keyboard through libwiikeyboard's USBKeyboard_*
+//   calls, which hand over raw HID usage codes. DC key codes ARE USB HID usage
+//   codes, so no translation table is needed: the codes go to the game as they
+//   are (usbkbd_core.h keeps them in press order, six slots, like Flycast).
+//   The keyboard can be plugged in at any time; until one is found (and for
+//   players 2-4) the Wiimote D-pad fallback below is used.
 //
 // 2-player support:
 //   "Typing of the Dead" does support 2-player co-op (each player needs a keyboard).
-//   This requires two USB keyboards, connected via a USB hub.
-//   The Wii has one USB port (or two on later models), so P2 keyboard support
-//   depends on hardware.  We scan up to 2 HID keyboard devices.
-//   If only one keyboard is found, P2 falls back to Wiimote D-pad for movement
-//   and A/B for basic actions.
+//   libwiikeyboard drives one USB keyboard, so the USB keyboard belongs to
+//   player 1; player 2 falls back to Wiimote D-pad for movement and A/B for
+//   basic actions.
 //
 // Player count is read from get_player_count() defined in main.cpp.
 
@@ -34,8 +33,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <wiiuse/wpad.h>
-#include <ogc/usb.h>            // USB HID base
 #include "dc/dc.h"
+#include "wii_usbkbd.h"          // USB keyboard (libwiikeyboard)
 #include "wii/wii_ingame_menu.h" // in-game overlay menu opened by the exit combo
 
 // ============================================================================
@@ -48,19 +47,6 @@ typedef struct
     u8  leds;            // LED state (Caps Lock, Num Lock, Scroll Lock)
     u8  keys[6];         // Up to 6 simultaneous key codes (USB HID)
 } DC_KeyboardReport;
-
-// ============================================================================
-// USB HID keyboard VID/PID scan
-// ============================================================================
-// libogc HID keyboard interface (usbkeyboard.h from devkitPro examples).
-// We use the raw USB HID path so we can support 2 keyboards.
-// Include the standard devkitPro keyboard helper if present, otherwise stub.
-#ifdef HAVE_USBKEYBOARD_H
-  #include <usbkeyboard.h>
-  #define USB_KBD_AVAILABLE 1
-#else
-  #define USB_KBD_AVAILABLE 0
-#endif
 
 #define MAX_KB_PLAYERS 2
 
@@ -170,27 +156,17 @@ void UpdateKeyboardState(u32 port)
     if (InGameMenu_SuppressInput())
         return;
 
-#if USB_KBD_AVAILABLE
-    // Try to read from USB HID keyboard for this player slot
-    // usbkeyboard provides USBKeyboard_Read() which fills a HID boot report.
-    // If the device for this port is not connected, fall back to Wiimote.
-    USBKeyboard_EventData kbEvent;
-    if (USBKeyboard_Read(port, &kbEvent))
+    // Player 1 owns the USB keyboard. It reports the raw HID usage codes, which
+    // is exactly what the Dreamcast keyboard sends, so they pass straight through.
+    if (port == 0 && UsbKbd_Connected())
     {
-        // Copy modifier + key codes directly (DC uses same format as USB HID)
-        kb_report[port].modifiers = kbEvent.modifiers;
-        for (int i = 0; i < 6; i++)
-            kb_report[port].keys[i] = kbEvent.keys[i];
+        UsbKbd_Snapshot(&kb_report[port].modifiers, kb_report[port].keys);
     }
     else
     {
-        // No USB keyboard — use Wiimote D-pad fallback
+        // No USB keyboard for this player - use the Wiimote D-pad fallback
         FillWiimoteFallback(port, &kb_report[port]);
     }
-#else
-    // USB keyboard library not available — always use Wiimote fallback
-    FillWiimoteFallback(port, &kb_report[port]);
-#endif
 
     // Also mirror minimal navigation into kcode for any maple_cfg code
     // that still reads the standard button state:
@@ -247,12 +223,12 @@ void InitKeyboard(void)
         lt[i]    = 0;
     }
 
-#if USB_KBD_AVAILABLE
-    USBKeyboard_Initialize();
-    printf("[Keyboard] USB HID keyboard initialized.\n");
-#else
-    printf("[Keyboard] No USB keyboard lib - using Wiimote D-pad fallback.\n");
-    printf("[Keyboard] For full Typing of the Dead experience,\n");
-    printf("[Keyboard] connect a USB keyboard to the Wii.\n");
-#endif
+    if (UsbKbd_Init() == 0)
+    {
+        printf("[Keyboard] USB keyboard scan started (plug one in at any time).\n");
+    }
+    else
+    {
+        printf("[Keyboard] USB keyboard stack failed to start - using Wiimote D-pad fallback.\n");
+    }
 }

@@ -142,6 +142,15 @@ A console with no Gamecube ports (Wii Family Edition, Wii Mini, Wii U vWii) can
 therefore not enable DS3 support.
 
 
+### USB keyboard (Typing of the Dead)
+Set **CONTROLLER** to **KEYBOARD** in the CONTROLS menu and plug a USB keyboard into the Wii. It can be
+plugged in or swapped at any time, even while the game runs. The keyboard is player 1's; the other
+players keep the Wiimote D-pad fallback (D-pad = arrows, A = Enter, B = Escape, 1 = Space), because
+the Wii's keyboard library drives one USB keyboard. Wiimote - and + still open the in-game menu.
+The game is told which keyboard it has. The default is a US 104-key keyboard; for another layout (the
+Japanese release of a typing game may insist on a Japanese one) set `Keyboard.Layout` in the `[nullDC]`
+section of `nullDC.cfg`: 1=JP 2=US 3=UK 4=GE 5=FR 6=IT 7=SP 8=SW 9=CH 10=NL 11=PT.
+The key handling is covered by a host test that needs no Wii toolchain: see `tests/usbkbd_core_test.cpp`.
 ### VMU (Memory card)
 
 It seems to be supported, but 1rst you'll need to format the VMU in the bios
