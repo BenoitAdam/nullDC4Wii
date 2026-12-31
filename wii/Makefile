@@ -52,6 +52,7 @@ SOURCES     += ../plugs/gui/
 SOURCES     += ../plugs/drkPvr/
 SOURCES     += ../plugs/libwiidrc/ # Wii U GamePad (DRC) support in vWii mode
 SOURCES     += ../plugs/libsicksaxis/libsicksaxis/ # Sixaxis/DualShock3 (USB) support
+SOURCES     += ../plugs/libusbmic/ # USB Audio Class microphone (Seaman)
 
 #--- Wii Specific & GUI ---
 SOURCES     += ../wii/

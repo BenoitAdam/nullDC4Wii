@@ -149,6 +149,13 @@ commands then rumble that player's Wiimote, GameCube pad and DualShock 3 (when D
 boot). Strength below full is made by switching the motor on for that share of the time. A game preset can set it
 with `slot2=jump_pack` in `game_presets.cfg` (`slot2=vmu` resets it). The shaping is covered by a host test that
 needs no Wii toolchain: see `tests/rumble_core_test.cpp`.
+### Microphone (Seaman)
+Plug a USB microphone into the Wii (any USB Audio Class microphone, the kind that needs no driver on a PC; it is
+read at its own rate and converted to the 11025 Hz the game asks for) and set **SLOT 2 PACK** to **MICROPHONE
+(USB)** in the CONTROLS menu: player 1's second expansion slot then holds the Dreamcast microphone. A game preset
+can set it with `slot2=mic`. The microphone is looked for when the game starts listening, and again every two
+seconds, so it can be plugged in late. The Wii Speak is not supported (it needs Nintendo's firmware). The sample
+conversion is covered by a host test that needs no Wii toolchain: see `tests/mic_resample_test.cpp`.
 ### VMU (Memory card)
 
 It seems to be supported, but 1rst you'll need to format the VMU in the bios

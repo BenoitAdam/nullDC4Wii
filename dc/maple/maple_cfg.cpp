@@ -206,12 +206,18 @@ static void mcfg_InitSpecialDevice()
 // g_player_count is set by main.cpp options menu before EmuMain() is called.
 extern "C" int get_player_count();
 
-// What sits in expansion slot 2 of a standard controller: 0=VMU, 1=Jump Pack.
+// What sits in expansion slot 2 of a standard controller: 0=VMU, 1=Jump Pack,
+// 2=Microphone (player 1 only: there is one USB microphone, and one stream).
 extern "C" int get_slot2_preset();
 
-static MapleDeviceType mcfg_Slot2Device()
+static MapleDeviceType mcfg_Slot2Device(u32 bus)
 {
-	return get_slot2_preset() == 1 ? MDT_PurupuruPack : MDT_SegaVMU;
+	switch (get_slot2_preset())
+	{
+	case 1:  return MDT_PurupuruPack;
+	case 2:  return bus == 0 ? MDT_Microphone : MDT_SegaVMU;
+	default: return MDT_SegaVMU;
+	}
 }
 
 // ----------------------------------------------------------------------------
@@ -252,7 +258,7 @@ void mcfg_CreateDevices()
 	if (isStandard)
 	{
 		mcfg_Create(MDT_SegaVMU, 0, 0);  // VMU slot A1
-		mcfg_Create(mcfg_Slot2Device(), 0, 1);  // slot A2: VMU or Jump Pack
+		mcfg_Create(mcfg_Slot2Device(0), 0, 1);  // slot A2: VMU or Jump Pack
 	}
 
 	// --- Buses 1-3 : Players 2-4 (when 2/3/4-player mode is active) ---
@@ -263,7 +269,7 @@ void mcfg_CreateDevices()
 		if (isStandard)
 		{
 			mcfg_Create(MDT_SegaVMU, bus, 0);
-			mcfg_Create(mcfg_Slot2Device(), bus, 1);
+			mcfg_Create(mcfg_Slot2Device(bus), bus, 1);
 		}
 	}
 }
