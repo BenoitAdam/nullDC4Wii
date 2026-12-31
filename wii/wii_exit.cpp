@@ -80,6 +80,7 @@ extern "C" void gxRend_ExitQuiesce(void);
 // Sixaxis/DualShock3 USB pads (plugs/drkMapleDevices/drkMapleDevices.cpp):
 // closes any device libsicksaxis still has open. No-op when never inited.
 extern "C" void SS_Term(void);
+extern "C" void Rumble_StopAll(void);   // Jump Pack motors (plugs/drkMapleDevices/drkMapleRumble.cpp)
 
 // FLASH_SAVE (dc/dc.cpp): writes the BIOS flash back to data/dc_flash_wb.bin
 // when a guest write changed it this session. Logs its own outcome.
@@ -192,6 +193,7 @@ void WiiExitToLoader(void)
   // 1. USB HID pads first: they hold IOS58 device handles open, and IOS is the
   //    last thing SYS_ResetSystem tears down.
   step("closing USB pads");
+  Rumble_StopAll();   // before the pads go: a running Jump Pack vibration must not outlive the game
   SS_Term();
 
   // 2. Audio. wii_audio_shutdown() closes the sink BEFORE stopping the voice:

@@ -66,6 +66,8 @@ struct IMapleConfigMap
 {
 	virtual void GetInput(PlainJoystickState* pjs) = 0;
 	virtual void SetImage(void* img) = 0;
+	// Jump Pack vibration: power 0..1, inclination (fade per ms), duration in ms.
+	virtual void SetVibration(float power, float inclination, u32 duration_ms) {}
 	virtual ~IMapleConfigMap() {}
 };
 

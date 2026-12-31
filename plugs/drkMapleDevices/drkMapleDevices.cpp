@@ -595,6 +595,22 @@ extern "C" void SS_Term(void)
 }
 
 /**
+ * Jump Pack rumble for a DualShock 3 on this port (plugs/drkMapleDevices/
+ * drkMapleRumble.cpp). Same on/off command libwiiinput sends. No-op unless
+ * SS_Init() armed DS3 support and a pad is connected on the port.
+ */
+extern "C" void SS_SetRumble(int port, int on)
+{
+    if (!s_ssInited || port < 0 || port >= MAX_CONTROLLERS || !ss_is_connected(&s_ssDev[port]))
+        return;
+
+    if (on)
+        ss_set_rumble(&s_ssDev[port], 0xFF, 0xFF, 0xFF, 0xFF);
+    else
+        ss_set_rumble(&s_ssDev[port], 0, 0, 0, 0);
+}
+
+/**
  * True once SS_Init() actually brought the USB stack up, i.e. the boot gate
  * button was held. Lets the CONTROLS menu tell "no pad plugged in" apart from
  * "the feature was never switched on this boot".
