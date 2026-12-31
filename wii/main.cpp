@@ -20,6 +20,10 @@
 #include <sdcard/wiisd_io.h>
 #include <ogc/usbstorage.h>
 #include "stdclass.h"   // for GetEmuPath() for bios check
+#ifdef WITH_UPDATER
+#include <wiiupdate.h>   // libwiiupdate: make WITH_UPDATER=1, see README
+#include <network.h>
+#endif
 
 // *** WII U GAMEPAD (DRC) SUPPORT (vWii mode) ***
 #include "plugs/libwiidrc/wiidrc.h"
@@ -6543,6 +6547,60 @@ bool displayControlsMenu()
 // pinned to the bottom of the console, regardless of how many files are
 // listed above it (the last page can have fewer than ITEMS_PER_PAGE
 // entries, which would otherwise leave the footer floating mid-screen).
+#ifdef WITH_UPDATER
+// ============================================================================
+// UPDATE CHECK (HOME in the file browser)
+// ============================================================================
+// Asks GitHub whether BenoitAdam/nullDC4Wii has a release newer than this build
+// (libwiiupdate). Only when asked, and only in builds made with WITH_UPDATER=1:
+// nothing touches the network otherwise.
+//
+// NDC_UPDATE_VERSION is compared with the release tag by number ("alpha0.808"
+// is 0.808, the tag of the 0.808 release); bump it with the other "alpha 0.808"
+// strings.
+//
+// An update is only installed from a release asset that is a Homebrew Channel
+// .zip with "hbc" in its name; a release that has only the .7z and the forwarder
+// zips (as of alpha 0.808) gives a notice with the releases address instead. Only
+// boot.dol, meta.xml and icon.png may be replaced: settings, presets, BIOS files
+// and VMU saves in the app folder are never touched.
+//
+// Returns true when an update was installed and the program should exit to the
+// loader.
+#define NDC_UPDATE_VERSION "alpha0.808"
+
+static bool runUpdateCheck()
+{
+  static const char *const kUpdateFiles[] = { "boot.dol", "meta.xml", "icon.png", NULL };
+  static char appPath[600];
+
+  printf("\033[2J\033[H");
+  VIDEO_SetNextFramebuffer(xfb[fb]);
+  VIDEO_Flush();
+  VIDEO_WaitVSync();
+
+  if (g_app_dir[0])
+  {
+    snprintf(appPath, sizeof(appPath), "%sboot.dol", g_app_dir);
+    WIIUPDATE_SetAppPath(appPath);
+  }
+  WIIUPDATE_SetAssetName("hbc");
+  WIIUPDATE_SetUpdateFiles(kUpdateFiles);
+
+  wiiupdate_state st = WIIUPDATE_CheckConsole("BenoitAdam", "nullDC4Wii", NDC_UPDATE_VERSION, NULL);
+
+  // Let a cancelled check finish, then put the network away again: nothing else
+  // in the emulator uses it.
+  WIIUPDATE_Wait(10000);
+  net_deinit();
+
+  if (st == WIIUPDATE_UPDATED)
+    return true;
+  usleep(2000000);   // long enough to read the result
+  return false;
+}
+#endif
+
 static void printFileBrowserFooter(int page, int totalPages)
 {
   int cols, rows;
@@ -6559,7 +6617,11 @@ static void printFileBrowserFooter(int page, int totalPages)
     ? "[SD CARD]  (2: Switch to USB)"
     : "[USB]      (2: Switch to SD)");
   printf(MENU_BTN_A("A") ": Select | " MENU_BTN_B("B") ": Back | "
-         MENU_BTN("1") ": BIOS | " MENU_BTN("(-) + (+)") ": Exit\n");
+         MENU_BTN("1") ": BIOS | "
+#ifdef WITH_UPDATER
+         MENU_BTN("HOME") ": Update | "
+#endif
+         MENU_BTN("(-) + (+)") ": Exit\n");
   printf("INGAME: Press " MENU_BTN("(-)") " and " MENU_BTN("(+)")
          " simultaneously to Exit\n");
 }
@@ -6614,6 +6676,15 @@ int displayMenuAndSelectFile()
 
     if (pressed & WPAD_BUTTON_1)
       return -2; // Boot to BIOS
+
+#ifdef WITH_UPDATER
+    if (pressed & WPAD_BUTTON_HOME)
+    {
+      if (runUpdateCheck())
+        return -1; // updated: back to the loader
+      continue;
+    }
+#endif
 
     if (pressed & WPAD_BUTTON_2)
     {
