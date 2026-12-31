@@ -53,6 +53,7 @@ SOURCES     += ../plugs/drkPvr/
 SOURCES     += ../plugs/libwiidrc/ # Wii U GamePad (DRC) support in vWii mode
 SOURCES     += ../plugs/libsicksaxis/libsicksaxis/ # Sixaxis/DualShock3 (USB) support
 SOURCES     += ../plugs/libusbcd/ # USB CD/DVD drive (raw MMC reads) for burned discs
+SOURCES     += ../plugs/libusbmic/ # USB Audio Class microphone (Seaman)
 
 #--- Wii Specific & GUI ---
 SOURCES     += ../wii/
@@ -153,7 +154,7 @@ LDFLAGS  := -g $(MACHDEP) -Wl,-Map,$(TARGET).map
 #---------------------------------------------------------------------------------
 # Libraries
 #---------------------------------------------------------------------------------
-LIBS    := -lwiiuse -lbte -lfat -lmad -lasnd -logc -lm
+LIBS    := -lwiikeyboard -lwiiuse -lbte -lfat -lmad -lasnd -logc -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing

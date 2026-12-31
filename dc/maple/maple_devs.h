@@ -5,10 +5,13 @@ enum MapleDeviceType
 {
 	MDT_SegaController,
 	MDT_SegaVMU,
+	MDT_PurupuruPack,   // Jump Pack / Puru Puru Pack    (rumble: drkMapleRumble.cpp)
+	MDT_Microphone,     // DC microphone (Seaman)        (USB mic: drkMapleMic.cpp)
 	MDT_LightGun,       // Dreamcast light gun / Stunner (drkMapleLightGun.cpp)
 	MDT_Maracas,        // Samba de Amigo maracas       (drkMapleMaracas.cpp)
 	MDT_Keyboard,       // DC keyboard / Typing of Dead (drkMapleKeyboard.cpp)
 	MDT_FishingRod,     // Sega Bass Fishing rod         (drkMapleFishingRod.cpp)
+	MDT_Mouse,          // DC mouse, from a USB mouse    (drkMapleMouse.cpp)
 
 	MDT_Count
 };

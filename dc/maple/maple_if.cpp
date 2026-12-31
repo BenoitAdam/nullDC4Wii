@@ -179,8 +179,11 @@ void maple_DoDma()
 	FP_BUMP(n_pad);
 }
 
+extern "C" void Rumble_Tick(void);   // Jump Pack rumble (plugs/drkMapleDevices/drkMapleRumble.cpp)
+
 void maple_Update(u32 cycles)
 {
+	Rumble_Tick();
 	if (maple_dma_pending>0)
 	{
 		maple_dma_pending-=cycles;
