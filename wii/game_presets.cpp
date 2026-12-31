@@ -1321,6 +1321,19 @@
                                 game, or picked by hand on the CONTROLS menu,
                                 stayed active for every game chosen afterwards
                                 in the same session.
+        slot2=vmu           <- vmu/jump_pack/mic, what sits in the second
+                                expansion slot of each standard controller
+                                (the first always holds a VMU). jump_pack is
+                                the Puru Puru pack: the game's vibration
+                                commands rumble that player's Wiimote,
+                                GameCube pad or DualShock 3 (see main.cpp
+                                g_slot2_preset, drkMapleRumble.cpp). mic is
+                                the DC microphone (Seaman) in player 1's
+                                slot, fed by a USB microphone or a Wii
+                                Speak (drkMapleMic.cpp). vmu (default) is the
+                                legacy two-VMU setup.
+                                [default] sets slot2=vmu so one game's pack
+                                does not stay in the slot for the next.
         layout_chuchu=on    <- on/off, ChuChu Rocket special controller
                                 layout (see main.cpp g_special_layout_preset,
                                 drkMapleDevices.cpp MapButtons()). All players:
@@ -1503,6 +1516,7 @@ extern int g_autosort_preset;
 extern int g_render_to_texture_preset;
 extern int g_split_screen_preset;
 extern int g_special_layout_preset;
+extern int g_slot2_preset;
 extern int g_mipmap_preset;
 extern int g_seam_fix_preset;
 extern int g_fog_preset;
@@ -1692,6 +1706,7 @@ struct GamePreset
     int render_to_texture;
     int split_screen;
     int layout; // -1=not set, 0=SPECIAL_LAYOUT_OFF, 1=SPECIAL_LAYOUT_CHUCHU (see main.cpp)
+    int slot2;  // -1=not set, 0=VMU, 1=JUMP PACK, 2=MICROPHONE (see main.cpp g_slot2_preset)
     int mipmap;
     int seam_fix;
     int fog;
@@ -2039,6 +2054,17 @@ static int parse_layout(const char* v)
     return -1;
 }
 
+// Expansion slot 2 pack: vmu / jump_pack / mic (see main.cpp SLOT2_*).
+static int parse_slot2(const char* v)
+{
+    if (key_eq(v, "mic")       || key_eq(v, "microphone") || strcmp(v, "2") == 0) return 2;
+    if (key_eq(v, "jump_pack") || key_eq(v, "jumppack") || key_eq(v, "jump") ||
+        key_eq(v, "rumble")    || key_eq(v, "purupuru") || strcmp(v, "1") == 0) return 1;
+    if (key_eq(v, "vmu")       || key_eq(v, "off")      || key_eq(v, "no") ||
+        key_eq(v, "false")     || strcmp(v, "0") == 0) return 0;
+    return -1;
+}
+
 static int parse_split_screen(const char* v)
 {
     if (key_eq(v, "tile_clip") || key_eq(v, "tileclip")) return 1;
@@ -2259,6 +2285,9 @@ static int parse_controller(const char* v)
     if (key_eq(v, "maracas"))    return 2;
     if (key_eq(v, "keyboard"))   return 3;
     if (key_eq(v, "fishingrod")) return 4;
+    if (key_eq(v, "mouse"))      return 5;
+    if (key_eq(v, "racing") || key_eq(v, "wheel")) return 6;
+    if (key_eq(v, "arcadestick") || key_eq(v, "asciistick") || key_eq(v, "stick")) return 7;
     printf("[game_presets] Unknown controller value: '%s'\n", v);
     return -1;
 }
@@ -2335,6 +2364,7 @@ static void apply_kv(GamePreset* p, const char* key, const char* val)
     else if (key_eq(key, "render_to_texture")) p->render_to_texture = parse_rtt(val);
     else if (key_eq(key, "split_screen"))   p->split_screen   = parse_split_screen(val);
     else if (key_eq(key, "layout"))         p->layout         = parse_layout(val);
+    else if (key_eq(key, "slot2"))          p->slot2          = parse_slot2(val);
     else if (key_eq(key, "layout_chuchu"))  { int b = parse_bool(val); if (b >= 0) p->layout = b ? 1 /* SPECIAL_LAYOUT_CHUCHU */ : 0 /* SPECIAL_LAYOUT_OFF */; }
     else if (key_eq(key, "layout_ddr_select")) { int b = parse_bool(val); if (b >= 0) p->layout = b ? 2 /* SPECIAL_LAYOUT_DDR_SELECT */ : 0 /* SPECIAL_LAYOUT_OFF */; }
     else if (key_eq(key, "mipmap"))         p->mipmap         = parse_mipmap(val);
@@ -2508,6 +2538,7 @@ static void preset_clear(GamePreset* cur)
     cur->render_to_texture = -1;
     cur->split_screen = -1;
     cur->layout = -1;
+    cur->slot2 = -1;
     cur->mipmap = -1;
     cur->seam_fix = -1;
     cur->fog = -1;
@@ -2696,6 +2727,7 @@ static void preset_apply_fields(const GamePreset* p)
     if (p->render_to_texture >= 0) { g_render_to_texture_preset = p->render_to_texture; printf("  render_to_texture -> %d\n", p->render_to_texture); }
     if (p->split_screen   >= 0) { g_split_screen_preset  = p->split_screen;    printf("  split_screen   -> %d\n", p->split_screen);   }
     if (p->layout         >= 0) { g_special_layout_preset = p->layout;         printf("  layout         -> %d\n", p->layout);         }
+    if (p->slot2          >= 0) { g_slot2_preset         = p->slot2;           printf("  slot2          -> %d\n", p->slot2);          }
     if (p->mipmap         >= 0) { g_mipmap_preset        = p->mipmap;          printf("  mipmap         -> %d\n", p->mipmap);         }
     if (p->seam_fix       >= 0) { g_seam_fix_preset      = p->seam_fix;        printf("  seam_fix       -> %d\n", p->seam_fix);       }
     if (p->fog            >= 0) { g_fog_preset           = p->fog;             printf("  fog            -> %d\n", p->fog);            }

@@ -418,6 +418,21 @@ extern "C" {
   int get_special_layout_preset() { return g_special_layout_preset; }
 }
 
+// What sits in the second expansion slot of each standard Dreamcast controller
+// (the first always holds a VMU). 0=VMU (the legacy setup), 1=JUMP PACK: the
+// Puru Puru pack, whose vibration commands rumble the player's Wiimote,
+// GameCube pad or DualShock 3 (drkMapleRumble.cpp). 2=MICROPHONE: the DC
+// microphone (Seaman) in player 1's slot, fed by a USB microphone or a Wii
+// Speak (drkMapleMic.cpp). Only the standard controller has expansion slots. Read by
+// dc/maple/maple_cfg.cpp.
+enum { SLOT2_VMU = 0, SLOT2_JUMP_PACK = 1, SLOT2_MIC = 2, SLOT2_COUNT };
+static const char *kSlot2Names[SLOT2_COUNT] = { "VMU", "JUMP PACK (RUMBLE)", "MIC (USB/WII SPEAK)" };
+int g_slot2_preset = SLOT2_VMU;
+
+extern "C" {
+  int get_slot2_preset() { return g_slot2_preset; }
+}
+
 int g_mipmap_preset = 0; // 0=off (legacy base-level-only, fastest), 1=fast (generated GX mip chain + nearest-mip bilinear), 2=trilinear (best quality, halves texture fill rate — e.g. -40% in Test Drive 6)
 
 extern "C" {
@@ -2010,6 +2025,9 @@ extern "C" {
 //   2 = MARACAS     Samba de Amigo maracas
 //   3 = KEYBOARD    Typing of the Dead USB keyboard
 //   4 = FISHING_ROD Sega Bass Fishing rod
+//   5 = MOUSE       Dreamcast mouse, from a USB mouse
+//   6 = RACING      Racing Controller (wheel), steered with the pad's stick
+//   7 = ARCADE_STICK ASCII arcade stick, the pad's stick or D-pad plus A B C X Y Z
 
 int g_controller_type = 0;
 
@@ -2023,8 +2041,11 @@ static const char* kControllerTypeNames[] = {
   "MARACAS (Samba de Amigo)",
   "KEYBOARD (Typing of the Dead)",
   "FISHING ROD (Bass Fishing)",
+  "MOUSE (USB mouse)",
+  "RACING CONTROLLER (wheel)",
+  "ARCADE STICK (ASCII)",
 };
-static const int kControllerTypeCount = 5;
+static const int kControllerTypeCount = 8;
 
 // ============================================================================
 // DEBUG MODE
@@ -2181,6 +2202,11 @@ bool g_is_wiiu = false;
 FileEntry* fileList = NULL;
 int fileCount = 0;
 char selectedFilePath[512] = "";
+
+// Burned discs in a USB CD/DVD drive (plugs/ImgReader/usbdisc.cpp). The browser
+// offers them as a pseudo file; this is the name it goes by in fullPath.
+#define USBDISC_PATH "usbdisc"
+extern "C" const char* usbdisc_open(void);
 char currentPath[512] = "sd:/discs/";
 const int ITEMS_PER_PAGE = 10;
 int currentPage = 0;
@@ -3093,6 +3119,22 @@ bool switchToSD()
 // DIRECTORY LISTING
 // ============================================================================
 
+// The root of the games folder also offers the USB disc drive, first in the
+// list, so a burned Dreamcast disc can be started without an image on the card.
+static void addUsbDiscEntry(const char *dirPath)
+{
+  const char *root = (g_storage_source == STORAGE_SD) ? g_sd_games_root : g_usb_games_root;
+  if (strcmp(dirPath, root) != 0)
+    return;
+
+  int keep = (fileCount < MAX_FILE_LIST) ? fileCount : MAX_FILE_LIST - 1;
+  memmove(&fileList[1], &fileList[0], sizeof(FileEntry) * keep);
+  snprintf(fileList[0].name, sizeof(fileList[0].name), "<USB DISC DRIVE>");
+  strcpy(fileList[0].fullPath, USBDISC_PATH);
+  fileList[0].isDirectory = false;
+  fileCount = keep + 1;
+}
+
 void listFilesInDirectory(const char *dirPath)
 {
   DIR *dir;
@@ -3187,6 +3229,7 @@ void listFilesInDirectory(const char *dirPath)
       fileList[0].isDirectory = false;
       fileCount = 1;
     }
+    addUsbDiscEntry(dirPath);
   }
   else
   {
@@ -3197,6 +3240,7 @@ void listFilesInDirectory(const char *dirPath)
     strcpy(fileList[0].fullPath, "");
     fileList[0].isDirectory = false;
     fileCount = 1;
+    addUsbDiscEntry(dirPath);
   }
 }
 
@@ -6230,7 +6274,8 @@ bool displayWinCEWarning()
 #define CTRL_PLAYER4    5
 #define CTRL_TYPE       6
 #define CTRL_SPECIAL_LAYOUT 7
-#define CTRL_ROW_COUNT  8
+#define CTRL_SLOT2      8
+#define CTRL_ROW_COUNT  9
 
 static bool ctrl_row_is_display(int row)
 {
@@ -6364,12 +6409,18 @@ bool displayControlsMenu()
       case 2: printf("[< MARACAS           >]"); break;
       case 3: printf("[< KEYBOARD          >]"); break;
       case 4: printf("[< FISHING ROD       >]"); break;
+      case 5: printf("[< MOUSE             >]"); break;
+      case 6: printf("[< RACING CONTROLLER >]"); break;
+      case 7: printf("[< ARCADE STICK      >]"); break;
     }
     switch (g_controller_type) {
       case 1: printf(" (Needs Sensor Bar + IR)"); break;
       case 2: printf(" (2 Wiimotes per player)"); break;
       case 3: printf(" (USB keyboard or D-pad)"); break;
       case 4: printf(" (Motion controls)");        break;
+      case 5: printf(" (Plug in a USB mouse)");    break;
+      case 6: printf(" (Stick=wheel, L/R=pedals)"); break;
+      case 7: printf(" (Stick or D-pad)");         break;
       default: break;
     }
     printf("\n");
@@ -6390,11 +6441,18 @@ bool displayControlsMenu()
         printf(" (D-pad = stick)"); // lone sideways Wiimote only; row stays < 77 chars
     printf("\n");
 
-    // --- Row 8: Wii U GamePad status (display only) ---
+    // --- Row 8: Expansion slot 2 (VMU or Jump Pack) ---
+    printf("%s SLOT 2 PACK     : [< %-20s >]%s\n",
+           (selectedRow == CTRL_SLOT2) ? MENU_CURSOR : MENU_NOCURSOR,
+           kSlot2Names[g_slot2_preset],
+           g_controller_type != 0 ? " (STANDARD pad only)"
+             : (g_slot2_preset == SLOT2_MIC ? " (player 1, e.g. Seaman)" : ""));
+
+    // --- Row 9: Wii U GamePad status (display only) ---
     printf(MENU_PLAIN "    WII U GAMEPAD    : %s\n",
            WiiDRC_Inited() ? "[DETECTED]     (drives Player 1)" : "[NOT DETECTED]");
 
-    // --- Row 9: Sixaxis/DualShock3 (USB) status (display only) ---
+    // --- Row 10: Sixaxis/DualShock3 (USB) status (display only) ---
     {
       int ssCount = SS_ConnectedCount();
       if (!SS_IsEnabled())
@@ -6441,6 +6499,7 @@ bool displayControlsMenu()
         case CTRL_PLAYER4: ctrl_cycle_player_mode(3, -1); break;
         case CTRL_TYPE:    g_controller_type = (g_controller_type + kControllerTypeCount - 1) % kControllerTypeCount; break;
         case CTRL_SPECIAL_LAYOUT: g_special_layout_preset = (g_special_layout_preset + SPECIAL_LAYOUT_COUNT - 1) % SPECIAL_LAYOUT_COUNT; break;
+        case CTRL_SLOT2:   g_slot2_preset = (g_slot2_preset + SLOT2_COUNT - 1) % SLOT2_COUNT; break;
         default: break;
       }
     }
@@ -6453,6 +6512,7 @@ bool displayControlsMenu()
         case CTRL_PLAYER4: ctrl_cycle_player_mode(3, 1); break;
         case CTRL_TYPE:    g_controller_type = (g_controller_type + 1) % kControllerTypeCount; break;
         case CTRL_SPECIAL_LAYOUT: g_special_layout_preset = (g_special_layout_preset + 1) % SPECIAL_LAYOUT_COUNT; break;
+        case CTRL_SLOT2:   g_slot2_preset = (g_slot2_preset + 1) % SLOT2_COUNT; break;
         default: break;
       }
     }
@@ -6710,6 +6770,25 @@ int displayMenuAndSelectFile()
         listFilesInDirectory(currentPath);
         selectedIndex = 0;
         currentPage = 0;
+      }
+      else if (strcmp(fileList[selectedIndex].fullPath, USBDISC_PATH) == 0)
+      {
+        // Find the drive and read the disc's table of contents now, so a missing
+        // drive or an empty tray is reported here instead of as a failed boot.
+        printf("\033[2J\033[H");
+        printf("Looking for a USB disc drive...\n");
+        VIDEO_SetNextFramebuffer(xfb[fb]);
+        VIDEO_Flush();
+        VIDEO_WaitVSync();
+
+        const char *why = usbdisc_open();   // can take several seconds (spin-up)
+        if (why == NULL)
+          return selectedIndex;
+        printf("ERROR: %s.\n", why);
+        VIDEO_SetNextFramebuffer(xfb[fb]);
+        VIDEO_Flush();
+        VIDEO_WaitVSync();
+        usleep(2500000);
       }
       else
       {
@@ -7172,6 +7251,7 @@ int main(int argc, wchar *argv[])
                                     g_split_screen_preset == 2 ? "MULTI-PASS (2P)" :
                                     g_split_screen_preset == 1 ? "TILE CLIP (2P)" : "OFF (LEGACY)");
     printf("Special Layout : %s\n", kSpecialLayoutNames[g_special_layout_preset]);
+    printf("Slot 2 Pack    : %s\n", kSlot2Names[g_slot2_preset]);
     printf("Mipmaps        : ");
     switch (g_mipmap_preset) {
       case 0: printf("OFF (FASTEST)\n");    break;
@@ -7268,6 +7348,8 @@ int main(int argc, wchar *argv[])
       printf("               (Maracas %dP: needs %d Wiimotes!)\n", g_player_count, g_player_count * 2);
     if (g_controller_type == 3)
       printf("               (Keyboard: connect USB keyboard for best experience)\n");
+    if (g_controller_type == 5)
+      printf("               (Mouse: connect a USB mouse)\n");
   }
 
   int rv = EmuMain(argc, argv);
