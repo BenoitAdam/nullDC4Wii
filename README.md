@@ -142,6 +142,16 @@ A console with no Gamecube ports (Wii Family Edition, Wii Mini, Wii U vWii) can
 therefore not enable DS3 support.
 
 
+### Update check (optional build)
+A build made with `make WITH_UPDATER=1` adds **HOME: Update** to the file browser: it brings the network up, asks
+GitHub whether BenoitAdam/nullDC4Wii has a release newer than the running one, and puts the network away again.
+Nothing touches the network unless HOME is pressed, and a normal build contains none of this code. It needs
+[libwiiupdate](https://github.com/quatric/libwiiupdate) installed (`make install` there, built against the same
+libogc). If a newer release carries a Homebrew Channel `.zip` with `hbc` in its name, A installs it over the
+program's folder; only `boot.dol`, `meta.xml` and `icon.png` are replaced, so settings, presets, BIOS files and
+VMU saves stay. A release with only the `.7z` and the forwarder zips gives the notice and the releases address.
+The version it compares is `NDC_UPDATE_VERSION` in `wii/main.cpp`, to be bumped with the other version strings.
+
 ### VMU (Memory card)
 
 It seems to be supported, but 1rst you'll need to format the VMU in the bios

@@ -160,6 +160,17 @@ LIBS    := -lwiiuse -lbte -lfat -lmad -lasnd -logc -lm
 #---------------------------------------------------------------------------------
 LIBDIRS	:=
 
+# Optional update check from the file browser (HOME): make WITH_UPDATER=1
+# Needs libwiiupdate (https://github.com/quatric/libwiiupdate) installed with its
+# `make install`, built against the same libogc as this program. Off by default,
+# and a build without it contains none of the code and links nothing extra.
+ifeq ($(WITH_UPDATER),1)
+LIBS    := -lwiiupdate $(LIBS)
+LIBDIRS += $(DEVKITPRO)/portlibs/ppc
+CFLAGS   += -DWITH_UPDATER
+CXXFLAGS += -DWITH_UPDATER
+endif
+
 # Build Logic (Avoid editing below this line)
 #---------------------------------------------------------------------------------
 ifneq ($(BUILD),$(notdir $(CURDIR)))
