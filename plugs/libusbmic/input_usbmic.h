@@ -13,6 +13,10 @@
 
 #include <gctypes.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Errors.  USB-level failures are returned as-is (always negative). */
 #define UM_OK        0
 #define UM_ENODEV   -1
@@ -77,5 +81,9 @@ typedef struct {
 } um_stats;
 
 void UM_GetStats(um_stats *out);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* INPUT_USBMIC_H */
