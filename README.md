@@ -199,6 +199,15 @@ The game is told which keyboard it has. The default is a US 104-key keyboard; fo
 Japanese release of a typing game may insist on a Japanese one) set `Keyboard.Layout` in the `[nullDC]`
 section of `nullDC.cfg`: 1=JP 2=US 3=UK 4=GE 5=FR 6=IT 7=SP 8=SW 9=CH 10=NL 11=PT.
 The key handling is covered by a host test that needs no Wii toolchain: see `tests/usbkbd_core_test.cpp`.
+### On-screen keyboard
+With **CONTROLLER** set to **KEYBOARD**, the in-game overlay menu (Wiimote - and + together) has an **ON-SCREEN
+KEYBOARD** entry. It opens a key grid over the game: the D-pad moves, A presses the key, B is backspace, and the
+bottom row has SHIFT, SYM (symbols), SPACE, BKSP, ENTER, OK and CANCEL. On OK the overlay closes and the text is typed
+into the game as presses of the Dreamcast keyboard, one key at a time (US layout, shift where a character needs it),
+which is enough for a name entry or a chat line but not for a game that wants real-time typing. HOME / Z closes the
+overlay and drops what was typed. The grid and the typing are covered by a host test that needs no Wii toolchain: see
+`tests/osk_core_test.cpp`.
+
 ### VMU (Memory card)
 
 It seems to be supported, but 1rst you'll need to format the VMU in the bios

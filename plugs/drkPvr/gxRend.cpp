@@ -1987,6 +1987,60 @@ static int XfbTextWidth(const char *text)
 }
 
 
+// On-screen keyboard (wii/wii_ingame_menu.cpp, osk_core.h): a framed panel with
+// the lines InGameMenu_OskLine() gives, centred, same software XFB path and the
+// same stippled background as the overlay menu below.
+static void DrawXfbOsk(void *xfb)
+{
+  const int framebuffer_width  = (int)rmode->fbWidth;
+  const int framebuffer_height = (int)rmode->xfbHeight;
+
+  char lines[12][80];
+  int  count = 0;
+  int  widest = 0;
+  while (count < 12 && InGameMenu_OskLine(count, lines[count], (int)sizeof(lines[count])) >= 0)
+  {
+    const int w = XfbTextWidth(lines[count]);
+    if (w > widest)
+      widest = w;
+    count++;
+  }
+  if (count == 0)
+    return;
+
+  const int pitch = 22;
+  int panel_width  = widest + 40;
+  if (panel_width > framebuffer_width - 16)
+    panel_width = framebuffer_width - 16;
+  int panel_height = 20 + count * pitch + 8;
+  if (panel_height > framebuffer_height - 8)
+    panel_height = framebuffer_height - 8;
+
+  int panel_x = ((framebuffer_width - panel_width) / 2) & ~1;
+  int panel_y = (framebuffer_height - panel_height) / 2;
+  if (panel_x < 0) panel_x = 0;
+  if (panel_y < 0) panel_y = 0;
+
+  const u32 border_color = 0xC080C080;
+  int gray_pct = get_ingame_menu_stipple_gray_pct();
+  if (gray_pct < 0)   gray_pct = 0;
+  if (gray_pct > 100) gray_pct = 100;
+  const u32 gray_luma = (u32)gray_pct * 255u / 100u;
+
+  DrawXfbFillRect(xfb, panel_x, panel_y, panel_width, 2, border_color);
+  DrawXfbFillRect(xfb, panel_x, panel_y + panel_height - 2, panel_width, 2, border_color);
+  DrawXfbFillRect(xfb, panel_x, panel_y, 2, panel_height, border_color);
+  DrawXfbFillRect(xfb, panel_x + panel_width - 2, panel_y, 2, panel_height, border_color);
+  DrawXfbStippleRect(xfb, panel_x + 2, panel_y + 2, panel_width - 4, panel_height - 4, gray_luma);
+
+  for (int i = 0; i < count; i++)
+  {
+    const int x = panel_x + (panel_width - XfbTextWidth(lines[i])) / 2;
+    DrawXfbString(xfb, x, panel_y + 12 + i * pitch, lines[i]);
+  }
+}
+
+
 // Draws the in-game overlay menu over the framebuffer. Same software XFB path
 // as the FPS text: the game is still running behind it.
 //
@@ -2004,6 +2058,12 @@ static void DrawXfbIngameMenu(void *xfb)
 
   if (!InGameMenu_IsOpen())
     return;
+
+  if (InGameMenu_OskActive())
+  {
+    DrawXfbOsk(xfb);
+    return;
+  }
 
   const int framebuffer_width  = (int)rmode->fbWidth;
   const int framebuffer_height = (int)rmode->xfbHeight;

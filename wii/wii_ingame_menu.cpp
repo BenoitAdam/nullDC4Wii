@@ -17,6 +17,10 @@
 #include <stdio.h>   // snprintf for the numeric CANVAS WIDTH value
 #include <string.h>  // strcmp for the INFO/STATUS row selector
 #include "plugs/drkMapleDevices/dc_pad_bits.h" // key_CONT_* for the soft-reset combo
+#include "plugs/drkMapleDevices/osk_core.h"    // on-screen keyboard grid and typing queue
+
+extern "C" int get_controller_type();                 // 3 = KEYBOARD
+extern "C" int OskTyper_PushText(const char *text);   // drkMapleKeyboard.cpp
 
 // Presets owned by wii/main.cpp. These have external C++ linkage there (the
 // boot options menu cycles them directly), so the overlay can write them too.
@@ -377,16 +381,17 @@ static const InGameOptionRow kInfoRows[] =
 #define IG_TOP_CPUTIMING  10
 #define IG_TOP_CONFIG     11
 #define IG_TOP_INFO       12
-#define IG_TOP_TITLE      13
-#define IG_TOP_BIOS       14
-#define IG_TOP_EXIT       15
-#define IG_TOP_COUNT      16
+#define IG_TOP_KEYBOARD   13
+#define IG_TOP_TITLE      14
+#define IG_TOP_BIOS       15
+#define IG_TOP_EXIT       16
+#define IG_TOP_COUNT      17
 
 static const char *const kTopLabels[IG_TOP_COUNT] =
 {
     "CONTINUE", "GENERAL", "GRAPHICS", "DEPTH", "WIDTH/SCALE", "AUDIO",
     "CORE GPU", "DISC/GD-ROM", "LOGS", "HACKS", "CPU TIMING",
-    "CONFIG", "INFO/STATUS", "RETURN TO GAME TITLE (SOFT RESET)", "EXIT TO BIOS", "EXIT"
+    "CONFIG", "INFO/STATUS", "ON-SCREEN KEYBOARD", "RETURN TO GAME TITLE (SOFT RESET)", "EXIT TO BIOS", "EXIT"
 };
 static const int kTopKinds[IG_TOP_COUNT] =
 {
@@ -397,7 +402,8 @@ static const int kTopKinds[IG_TOP_COUNT] =
     INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_SUBMENU,
     INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_SUBMENU,
     INGAME_MENU_ROW_SUBMENU, INGAME_MENU_ROW_ACTION,
-    INGAME_MENU_ROW_ACTION,  INGAME_MENU_ROW_ACTION
+    INGAME_MENU_ROW_ACTION,  INGAME_MENU_ROW_ACTION,
+    INGAME_MENU_ROW_ACTION
 };
 
 static const InGameOptionRow *view_rows(int view)
@@ -757,6 +763,13 @@ static void reset_edges(bool up, bool down, bool left, bool right,
     s_prev_cancel = cancel;
 }
 
+// On-screen keyboard: a key grid drawn over the game (wii/ drkPvr/gxRend.cpp) and
+// moved with the D-pad. The text is typed into the game, as key presses of the
+// Dreamcast keyboard, when OK is chosen and the overlay closes. Only offered for
+// CONTROLLER = KEYBOARD, the only type that has keys to press.
+static OskState s_osk;
+static bool     s_osk_active = false;
+
 static void reset_to_top(void)
 {
     s_view = IG_VIEW_TOP;
@@ -775,6 +788,7 @@ static void open_menu(void)
 static void close_menu(void)
 {
     s_open = false;
+    s_osk_active = false;
     reset_to_top();
     s_release_holdoff = true;
 }
@@ -963,6 +977,30 @@ void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld)
         return;
     }
 
+    // The on-screen keyboard has the pad: D-pad moves, A presses the key, B is
+    // backspace (CANCEL on the keyboard leaves it, as does HOME / Z above).
+    if (s_osk_active)
+    {
+        if (up    && !s_prev_up)      osk_move(&s_osk, 0, -1);
+        if (down  && !s_prev_down)    osk_move(&s_osk, 0, +1);
+        if (left  && !s_prev_left)    osk_move(&s_osk, -1, 0);
+        if (right && !s_prev_right)   osk_move(&s_osk, +1, 0);
+        if (confirm && !s_prev_confirm) osk_press(&s_osk);
+        if (cancel  && !s_prev_cancel)  osk_backspace(&s_osk);
+
+        if (s_osk.status == OSK_DONE)
+        {
+            OskTyper_PushText(s_osk.text);
+            close_menu();                  // back to the game, which now gets the keys
+        }
+        else if (s_osk.status == OSK_CANCELLED)
+        {
+            s_osk_active = false;
+        }
+        reset_edges(up, down, left, right, confirm, cancel);
+        return;
+    }
+
     const int row_count = view_row_count(s_view);
     if (s_sel < 0) s_sel = 0;
     if (s_sel >= row_count) s_sel = row_count - 1;
@@ -1040,6 +1078,14 @@ void InGameMenu_Update(u32 wiiHeld, u32 gcHeld, u32 classicHeld)
 
                 case IG_TOP_INFO:
                     enter_view(IG_VIEW_INFO);
+                    break;
+
+                case IG_TOP_KEYBOARD:
+                    if (get_controller_type() == 3)
+                    {
+                        osk_init(&s_osk);
+                        s_osk_active = true;
+                    }
                     break;
 
                 case IG_TOP_TITLE:
@@ -1140,6 +1186,40 @@ const char *InGameMenu_Title(void)
     }
 }
 
+int InGameMenu_OskActive(void)
+{
+    return (s_open && s_osk_active) ? 1 : 0;
+}
+
+// Text lines of the on-screen keyboard for the software renderer: title, the
+// text being composed, the key rows, a hint. Returns the line's length, or -1
+// past the last line.
+int InGameMenu_OskLine(int index, char *out, int cap)
+{
+    if (!out || cap < 2)
+        return -1;
+    out[0] = '\0';
+    const int rows = osk_row_count(&s_osk);
+
+    if (index == 0)
+        return snprintf(out, cap, "ON-SCREEN KEYBOARD");
+    if (index == 1)
+    {
+        // the last 36 characters of the text, with a caret; line breaks shown as |
+        char tail[40];
+        int from = s_osk.len > 36 ? s_osk.len - 36 : 0, n = 0;
+        for (int i = from; i < s_osk.len && n < 38; i++)
+            tail[n++] = (s_osk.text[i] == '\n') ? '|' : s_osk.text[i];
+        tail[n] = '\0';
+        return snprintf(out, cap, "> %s_", tail);
+    }
+    if (index >= 2 && index < 2 + rows)
+        return osk_render_row(&s_osk, index - 2, out, cap);
+    if (index == 2 + rows)
+        return snprintf(out, cap, "A: key  B: backspace  HOME: close");
+    return -1;
+}
+
 int InGameMenu_GetRowCount(void)
 {
     return view_row_count(s_view);
@@ -1177,6 +1257,8 @@ const char *InGameMenu_GetRowLabel(int row)
     {
         if (row < 0 || row >= IG_TOP_COUNT)
             return "";
+        if (row == IG_TOP_KEYBOARD && get_controller_type() != 3)
+            return "ON-SCREEN KEYBOARD (N/A)";   // needs CONTROLLER = KEYBOARD
         return kTopLabels[row];
     }
 
