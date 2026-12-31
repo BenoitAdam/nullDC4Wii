@@ -56,6 +56,16 @@ int main()
     CHECK(n >= 1101 && n <= 1103);
     for (uint32_t i = 0; i < n; i++) if (o3[i] != 500) { CHECK(o3[i] == 500); break; }
 
+    // the Wii Speak samples at the rate the game asked for: samples pass through unchanged
+    mic_resample_init(&r, 11025, MIC_DC_RATE_11K);
+    int16_t same[6] = { 1, -2, 300, -400, 5000, -32768 }, o4[6];
+    n = mic_resample(&r, same, 6, o4, 6);
+    CHECK(n == 6);
+    for (int i = 0; i < 6; i++) if (o4[i] != same[i]) { CHECK(o4[i] == same[i]); break; }
+    mic_resample_init(&r, 8000, MIC_DC_RATE_8K);
+    n = mic_resample(&r, same, 6, o4, 6);
+    CHECK(n == 6 && o4[5] == -32768);
+
     // the input to read for one poll
     mic_resample_init(&r, 48000, MIC_DC_RATE_11K);
     CHECK(mic_resample_input_for(&r, 240) == 240 * 48000 / 11025 + 2);

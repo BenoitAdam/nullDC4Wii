@@ -1329,8 +1329,8 @@
                                 GameCube pad or DualShock 3 (see main.cpp
                                 g_slot2_preset, drkMapleRumble.cpp). mic is
                                 the DC microphone (Seaman) in player 1's
-                                slot, fed by a USB microphone
-                                (drkMapleMic.cpp). vmu (default) is the
+                                slot, fed by a USB microphone or a Wii
+                                Speak (drkMapleMic.cpp). vmu (default) is the
                                 legacy two-VMU setup.
                                 [default] sets slot2=vmu so one game's pack
                                 does not stay in the slot for the next.

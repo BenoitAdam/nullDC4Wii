@@ -151,11 +151,16 @@ with `slot2=jump_pack` in `game_presets.cfg` (`slot2=vmu` resets it). The shapin
 needs no Wii toolchain: see `tests/rumble_core_test.cpp`.
 ### Microphone (Seaman)
 Plug a USB microphone into the Wii (any USB Audio Class microphone, the kind that needs no driver on a PC; it is
-read at its own rate and converted to the 11025 Hz the game asks for) and set **SLOT 2 PACK** to **MICROPHONE
-(USB)** in the CONTROLS menu: player 1's second expansion slot then holds the Dreamcast microphone. A game preset
+read at its own rate and converted to the 11025 Hz the game asks for) and set **SLOT 2 PACK** to **MIC (USB/WII SPEAK)** in the CONTROLS menu: player 1's second expansion slot then holds the Dreamcast microphone. A game preset
 can set it with `slot2=mic`. The microphone is looked for when the game starts listening, and again every two
-seconds, so it can be plugged in late. The Wii Speak is not supported (it needs Nintendo's firmware). The sample
-conversion is covered by a host test that needs no Wii toolchain: see `tests/mic_resample_test.cpp`.
+seconds, so it can be plugged in late.
+
+The **Wii Speak** works as well. It is not a USB audio device and needs Nintendo's PMIC firmware every time it starts,
+which is not part of this program: copy it next to the program as `pmic_firm.bin` (libwiiinput's
+`make firmware SDK=/path/to/RVL_SDK/RVL/lib/pmic.a` extracts it from your own RVL SDK). With that file there and a Wii
+Speak plugged in, it is used in place of a USB microphone, and it samples at 8000 or 11025 Hz by itself. A Wii Speak
+that is attached but will not boot is tried again only when the game starts listening again, because booting it takes
+seconds. The sample conversion is covered by a host test that needs no Wii toolchain: see `tests/mic_resample_test.cpp`.
 ### VMU (Memory card)
 
 It seems to be supported, but 1rst you'll need to format the VMU in the bios
