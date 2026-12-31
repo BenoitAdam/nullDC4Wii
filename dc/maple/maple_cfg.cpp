@@ -174,6 +174,7 @@ static MapleDeviceType mcfg_GetControllerDeviceType()
 	case 2:  return MDT_Maracas;
 	case 3:  return MDT_Keyboard;
 	case 4:  return MDT_FishingRod;
+	case 5:  return MDT_Mouse;
 	default: return MDT_SegaController;
 	}
 }
@@ -209,7 +210,7 @@ extern "C" int get_player_count();
 //   port 0 = VMU slot A1
 //   port 1 = VMU slot A2  (only for standard controller)
 //
-// Special devices (light gun, maracas, keyboard, fishing rod) do not use
+// Special devices (light gun, maracas, keyboard, fishing rod, mouse) do not use
 // VMUs — the real DC peripherals didn't expose VMU slots either.
 //
 // Maracas note:
