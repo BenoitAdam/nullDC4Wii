@@ -14,6 +14,7 @@ void UpdateLightGunState(u32 port);     // Light gun            (drkMapleLightGu
 void UpdateMaracasState(u32 port);      // Maracas              (drkMapleMaracas.cpp)
 void UpdateKeyboardState(u32 port);     // Keyboard             (drkMapleKeyboard.cpp)
 void UpdateFishingRodState(u32 port);   // Fishing rod          (drkMapleFishingRod.cpp)
+void UpdateMouseState(u32 port);        // Mouse                (drkMapleMouse.cpp)
 
 // Init functions — called once before the emulator starts
 void InitControllers(void);
@@ -21,9 +22,10 @@ void InitLightGun(void);
 void InitMaracas(void);
 void InitKeyboard(void);
 void InitFishingRod(void);
+void InitMouse(void);
 
 // Controller type selection set by main.cpp options menu
-extern "C" int get_controller_type();  // 0=standard 1=lightgun 2=maracas 3=keyboard 4=fishing
+extern "C" int get_controller_type();  // 0=standard 1=lightgun 2=maracas 3=keyboard 4=fishing 5=mouse
 
 extern u16 kcode[4];
 extern u32 vks[4];
@@ -53,6 +55,7 @@ static void DispatchUpdateInputState(u32 port)
 	case 2:  UpdateMaracasState(port);    break;
 	case 3:  UpdateKeyboardState(port);   break;
 	case 4:  UpdateFishingRodState(port); break;
+	case 5:  UpdateMouseState(port);      break;
 	default: UpdateInputState(port);      break;
 	}
 }
@@ -171,6 +174,7 @@ static MapleDeviceType mcfg_GetControllerDeviceType()
 	case 2:  return MDT_Maracas;
 	case 3:  return MDT_Keyboard;
 	case 4:  return MDT_FishingRod;
+	case 5:  return MDT_Mouse;
 	default: return MDT_SegaController;
 	}
 }
@@ -189,6 +193,7 @@ static void mcfg_InitSpecialDevice()
 	case 2:  InitMaracas();     break;
 	case 3:  InitKeyboard();    break;
 	case 4:  InitFishingRod();  break;
+	case 5:  InitMouse();       break;
 	default: InitControllers(); break;
 	}
 }
@@ -205,7 +210,7 @@ extern "C" int get_player_count();
 //   port 0 = VMU slot A1
 //   port 1 = VMU slot A2  (only for standard controller)
 //
-// Special devices (light gun, maracas, keyboard, fishing rod) do not use
+// Special devices (light gun, maracas, keyboard, fishing rod, mouse) do not use
 // VMUs — the real DC peripherals didn't expose VMU slots either.
 //
 // Maracas note:

@@ -142,6 +142,12 @@ A console with no Gamecube ports (Wii Family Edition, Wii Mini, Wii U vWii) can
 therefore not enable DS3 support.
 
 
+### USB mouse
+Set **CONTROLLER** to **MOUSE** in the CONTROLS menu and plug a USB mouse into the Wii (it can be plugged in
+later). Left, right and middle button and the wheel are reported like a Dreamcast mouse; the mouse is
+player 1's. `Mouse.Sensitivity` in the `[nullDC]` section of `nullDC.cfg` scales the movement in percent
+(default 100). Wiimote - and + still open the in-game menu. The conversion is covered by a host test that
+needs no Wii toolchain: see `tests/mouse_core_test.cpp`.
 ### USB keyboard (Typing of the Dead)
 Set **CONTROLLER** to **KEYBOARD** in the CONTROLS menu and plug a USB keyboard into the Wii. It can be
 plugged in or swapped at any time, even while the game runs. The keyboard is player 1's; the other
