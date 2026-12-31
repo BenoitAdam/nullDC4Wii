@@ -4021,7 +4021,7 @@ static void printOptionsFooter(void)
   int cols, rows;
   CON_GetMetrics(&cols, &rows);
   printf("\033[%d;1H" MENU_BTN("1-Y") ": Previous | " MENU_BTN("2+X")
-         ": Next | alpha 0.808", rows);
+         ": Next | alpha 0.809", rows);
 }
 
 // Options page to open on the next displayOptionsMenu() call. main() resets it
@@ -6555,19 +6555,19 @@ bool displayControlsMenu()
 // (libwiiupdate). Only when asked, and only in builds made with WITH_UPDATER=1:
 // nothing touches the network otherwise.
 //
-// NDC_UPDATE_VERSION is compared with the release tag by number ("alpha0.808"
-// is 0.808, the tag of the 0.808 release); bump it with the other "alpha 0.808"
+// NDC_UPDATE_VERSION is compared with the release tag by number ("alpha0.809"
+// is 0.809, the tag of the 0.809 release); bump it with the other "alpha 0.809"
 // strings.
 //
 // An update is only installed from a release asset that is a Homebrew Channel
 // .zip with "hbc" in its name; a release that has only the .7z and the forwarder
-// zips (as of alpha 0.808) gives a notice with the releases address instead. Only
+// zips (as of alpha 0.809) gives a notice with the releases address instead. Only
 // boot.dol, meta.xml and icon.png may be replaced: settings, presets, BIOS files
 // and VMU saves in the app folder are never touched.
 //
 // Returns true when an update was installed and the program should exit to the
 // loader.
-#define NDC_UPDATE_VERSION "alpha0.808"
+#define NDC_UPDATE_VERSION "alpha0.809"
 
 static bool runUpdateCheck()
 {
@@ -6634,7 +6634,7 @@ int displayMenuAndSelectFile()
   while (true)
   {
     printf("\033[2J\033[H");
-    printf("\nNullDC4Wii - alpha 0.808   ");
+    printf("\nNullDC4Wii - alpha 0.809   ");
     printf("Current directory: %s\n", currentPath);
 
     printf("Select a game file: (GDI/CDI/BIN/CUE works)\n\n");
