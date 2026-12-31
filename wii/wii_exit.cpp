@@ -81,6 +81,8 @@ extern "C" void gxRend_ExitQuiesce(void);
 // closes any device libsicksaxis still has open. No-op when never inited.
 extern "C" void SS_Term(void);
 extern "C" void Rumble_StopAll(void);   // Jump Pack motors (plugs/drkMapleDevices/drkMapleRumble.cpp)
+extern "C" void MouseShutdown(void);   // USB mouse (plugs/drkMapleDevices/drkMapleMouse.cpp)
+extern "C" void UsbKbd_Shutdown(void);   // USB keyboard thread (plugs/drkMapleDevices/wii_usbkbd.cpp)
 
 // FLASH_SAVE (dc/dc.cpp): writes the BIOS flash back to data/dc_flash_wb.bin
 // when a guest write changed it this session. Logs its own outcome.
@@ -195,6 +197,8 @@ void WiiExitToLoader(void)
   step("closing USB pads");
   Rumble_StopAll();   // before the pads go: a running Jump Pack vibration must not outlive the game
   SS_Term();
+  MouseShutdown();   // no-op unless the MOUSE controller type started it
+  UsbKbd_Shutdown();   // no-op unless the KEYBOARD controller type started it
 
   // 2. Audio. wii_audio_shutdown() closes the sink BEFORE stopping the voice:
   //    wii_audio_push_sample() blocks waiting on that voice's callback, so

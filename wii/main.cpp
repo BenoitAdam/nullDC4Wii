@@ -2019,6 +2019,7 @@ extern "C" {
 //   2 = MARACAS     Samba de Amigo maracas
 //   3 = KEYBOARD    Typing of the Dead USB keyboard
 //   4 = FISHING_ROD Sega Bass Fishing rod
+//   5 = MOUSE       Dreamcast mouse, from a USB mouse
 
 int g_controller_type = 0;
 
@@ -2032,8 +2033,9 @@ static const char* kControllerTypeNames[] = {
   "MARACAS (Samba de Amigo)",
   "KEYBOARD (Typing of the Dead)",
   "FISHING ROD (Bass Fishing)",
+  "MOUSE (USB mouse)",
 };
-static const int kControllerTypeCount = 5;
+static const int kControllerTypeCount = 6;
 
 // ============================================================================
 // DEBUG MODE
@@ -6374,12 +6376,14 @@ bool displayControlsMenu()
       case 2: printf("[< MARACAS           >]"); break;
       case 3: printf("[< KEYBOARD          >]"); break;
       case 4: printf("[< FISHING ROD       >]"); break;
+      case 5: printf("[< MOUSE             >]"); break;
     }
     switch (g_controller_type) {
       case 1: printf(" (Needs Sensor Bar + IR)"); break;
       case 2: printf(" (2 Wiimotes per player)"); break;
       case 3: printf(" (USB keyboard or D-pad)"); break;
       case 4: printf(" (Motion controls)");        break;
+      case 5: printf(" (Plug in a USB mouse)");    break;
       default: break;
     }
     printf("\n");
@@ -7220,6 +7224,8 @@ int main(int argc, wchar *argv[])
       printf("               (Maracas %dP: needs %d Wiimotes!)\n", g_player_count, g_player_count * 2);
     if (g_controller_type == 3)
       printf("               (Keyboard: connect USB keyboard for best experience)\n");
+    if (g_controller_type == 5)
+      printf("               (Mouse: connect a USB mouse)\n");
   }
 
   int rv = EmuMain(argc, argv);

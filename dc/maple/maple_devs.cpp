@@ -3,6 +3,7 @@
 #include "maple_helper.h"
 #include "maple_devs.h"
 #include "maple_cfg.h"
+#include "config/config.h"
 #include <time.h>
 
 const char* maple_sega_controller_name = "Dreamcast Controller";
@@ -933,6 +934,22 @@ struct maple_maracas : maple_base
 // ============================================================================
 const char* maple_sega_keyboard_name_local = "Emulated Dreamcast Keyboard";
 
+// Keyboard layout reported to the game (Flycast's KeyboardLayout numbering):
+// 1=JP 2=US 3=UK 4=GE 5=FR 6=IT 7=SP 8=SW 9=CH 10=NL 11=PT. nullDC.cfg,
+// [nullDC] Keyboard.Layout, default 2 (US). The Japanese release of a typing
+// game may refuse anything but a Japanese keyboard, so this is the knob.
+static u8 keyboard_layout()
+{
+	static s32 layout = -1;
+	if (layout < 0)
+	{
+		layout = cfgLoadInt("nullDC", "Keyboard.Layout", 2);
+		if (layout < 1 || layout > 11)
+			layout = 2;
+	}
+	return (u8)layout;
+}
+
 struct maple_keyboard : maple_base
 {
 	virtual u32 dma(u32 cmd)
@@ -940,23 +957,40 @@ struct maple_keyboard : maple_base
 		switch (cmd)
 		{
 		case MDC_DeviceRequest:
+		case MDC_AllStatusReq:
+			//caps
+			//4
 			w32(MFID_6_Keyboard);
 
-			// Keyboard capability word (matches real DC keyboard)
-			w32(0x00000002);  // 2-byte LED + 6-byte key array
+			//struct data
+			//3*4 (Flycast maple_keyboard): layout, key count code, 0,
+			//0x80 = the keyboard controls its own LEDs
+			w8(keyboard_layout());
+			switch (keyboard_layout())
+			{
+			case 1:  w8(2); break;	// JP: 92 keys
+			case 2:  w8(5); break;	// US: 104 keys
+			default: w8(6); break;	// others: 105 keys
+			}
+			w8(0);
+			w8(0x80);
 			w32(0);
 			w32(0);
 
+			//1	area code
 			w8(0xFF);
+			//1	direction
 			w8(0);
 
 			wstr(maple_sega_keyboard_name_local, 30);
 			wstr(maple_sega_brand, 60);
 
-			w16(0x0110);
-			w16(0x0200);
+			//2 standby current (43 mA)
+			w16(0x01AE);
+			//2 maximum current (50.1 mA)
+			w16(0x01F5);
 
-			return MDRS_DeviceStatus;
+			return cmd == MDC_DeviceRequest ? MDRS_DeviceStatus : MDRS_DeviceStatusAll;
 
 		case MDCF_GetCondition:
 			{
@@ -986,9 +1020,13 @@ struct maple_keyboard : maple_base
 			}
 			return MDRS_DataTransfer;
 
+		case MDC_DeviceReset:
+		case MDC_DeviceKill:
+			return MDRS_DeviceReply;
+
 		default:
 			printf("maple_keyboard: unknown command %d\n", cmd);
-			return MDRE_UnknownFunction;
+			return MDRE_UnknownCmd;
 		}
 	}
 };
@@ -1057,6 +1095,93 @@ struct maple_fishing_rod : maple_base
 };
 
 // ============================================================================
+// Mouse
+// Maple function: MFID_9_Mouse. Follows Flycast's maple_mouse: three buttons
+// (active-low byte) and 10 bit axes centred on 0x200 holding the movement since
+// the previous poll. The values come from drkMapleMouse.cpp.
+// ============================================================================
+extern "C" void GetMouseReport(int port, u8* buttons, int* x, int* y, int* wheel);
+
+static u16 mouse_axis_cvt(int delta)
+{
+	int v = delta + 0x200;
+	if (v < 0)     v = 0;
+	if (v > 0x3FF) v = 0x3FF;
+	return (u16)v;
+}
+
+struct maple_mouse : maple_base
+{
+	virtual u32 dma(u32 cmd)
+	{
+		switch (cmd)
+		{
+		case MDC_DeviceRequest:
+		case MDC_AllStatusReq:
+			//caps
+			//4
+			w32(MFID_9_Mouse);
+
+			//struct data
+			//3*4
+			w32(0x00070E00);	// Mouse, 3 buttons, 3 axes
+			w32(0);
+			w32(0);
+			//1	area code
+			w8(0xFF);
+			//1	direction
+			w8(0);
+
+			wstr(maple_sega_mouse_name, 30);
+			wstr(maple_sega_brand, 60);
+
+			//2 standby current (40 mA)
+			w16(0x0190);
+			//2 maximum current (50 mA)
+			w16(0x01F4);
+
+			return cmd == MDC_DeviceRequest ? MDRS_DeviceStatus : MDRS_DeviceStatusAll;
+
+		case MDCF_GetCondition:
+			{
+				// Trigger the platform update so the movement is fresh
+				config->GetInput(nullptr);
+
+				u8 buttons;
+				int x, y, wheel;
+				GetMouseReport(bus_id, &buttons, &x, &y, &wheel);
+
+				w32(MFID_9_Mouse);
+				// buttons, active low: bit 1 right, bit 2 left, bit 3 middle
+				w8(buttons);
+				// options
+				w8(0);
+				// axes overflow
+				w8(0);
+				// reserved
+				w8(0);
+				// axis 1 horizontal, axis 2 vertical, axis 3 wheel (0-$3FF, little endian)
+				w16(mouse_axis_cvt(x));
+				w16(mouse_axis_cvt(y));
+				w16(mouse_axis_cvt(wheel));
+				// axes 4-8 are not used
+				for (int i = 0; i < 5; i++)
+					w16(mouse_axis_cvt(0));
+			}
+			return MDRS_DataTransfer;
+
+		case MDC_DeviceReset:
+		case MDC_DeviceKill:
+			return MDRS_DeviceReply;
+
+		default:
+			printf("maple_mouse: unknown command %d\n", cmd);
+			return MDRE_UnknownCmd;
+		}
+	}
+};
+
+// ============================================================================
 maple_device* maple_Create(MapleDeviceType type)
 {
 	maple_device* rv=0;
@@ -1088,6 +1213,10 @@ maple_device* maple_Create(MapleDeviceType type)
 
 	case MDT_FishingRod:
 		rv = new maple_fishing_rod();
+		break;
+
+	case MDT_Mouse:
+		rv = new maple_mouse();
 		break;
 
 	default:

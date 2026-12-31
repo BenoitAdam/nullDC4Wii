@@ -149,6 +149,21 @@ commands then rumble that player's Wiimote, GameCube pad and DualShock 3 (when D
 boot). Strength below full is made by switching the motor on for that share of the time. A game preset can set it
 with `slot2=jump_pack` in `game_presets.cfg` (`slot2=vmu` resets it). The shaping is covered by a host test that
 needs no Wii toolchain: see `tests/rumble_core_test.cpp`.
+### USB mouse
+Set **CONTROLLER** to **MOUSE** in the CONTROLS menu and plug a USB mouse into the Wii (it can be plugged in
+later). Left, right and middle button and the wheel are reported like a Dreamcast mouse; the mouse is
+player 1's. `Mouse.Sensitivity` in the `[nullDC]` section of `nullDC.cfg` scales the movement in percent
+(default 100). Wiimote - and + still open the in-game menu. The conversion is covered by a host test that
+needs no Wii toolchain: see `tests/mouse_core_test.cpp`.
+### USB keyboard (Typing of the Dead)
+Set **CONTROLLER** to **KEYBOARD** in the CONTROLS menu and plug a USB keyboard into the Wii. It can be
+plugged in or swapped at any time, even while the game runs. The keyboard is player 1's; the other
+players keep the Wiimote D-pad fallback (D-pad = arrows, A = Enter, B = Escape, 1 = Space), because
+the Wii's keyboard library drives one USB keyboard. Wiimote - and + still open the in-game menu.
+The game is told which keyboard it has. The default is a US 104-key keyboard; for another layout (the
+Japanese release of a typing game may insist on a Japanese one) set `Keyboard.Layout` in the `[nullDC]`
+section of `nullDC.cfg`: 1=JP 2=US 3=UK 4=GE 5=FR 6=IT 7=SP 8=SW 9=CH 10=NL 11=PT.
+The key handling is covered by a host test that needs no Wii toolchain: see `tests/usbkbd_core_test.cpp`.
 ### VMU (Memory card)
 
 It seems to be supported, but 1rst you'll need to format the VMU in the bios

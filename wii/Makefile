@@ -152,7 +152,7 @@ LDFLAGS  := -g $(MACHDEP) -Wl,-Map,$(TARGET).map
 #---------------------------------------------------------------------------------
 # Libraries
 #---------------------------------------------------------------------------------
-LIBS    := -lwiiuse -lbte -lfat -lmad -lasnd -logc -lm
+LIBS    := -lwiikeyboard -lwiiuse -lbte -lfat -lmad -lasnd -logc -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing

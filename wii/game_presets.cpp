@@ -2281,6 +2281,7 @@ static int parse_controller(const char* v)
     if (key_eq(v, "maracas"))    return 2;
     if (key_eq(v, "keyboard"))   return 3;
     if (key_eq(v, "fishingrod")) return 4;
+    if (key_eq(v, "mouse"))      return 5;
     printf("[game_presets] Unknown controller value: '%s'\n", v);
     return -1;
 }
