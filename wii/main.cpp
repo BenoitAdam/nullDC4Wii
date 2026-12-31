@@ -2177,6 +2177,11 @@ bool g_is_wiiu = false;
 FileEntry* fileList = NULL;
 int fileCount = 0;
 char selectedFilePath[512] = "";
+
+// Burned discs in a USB CD/DVD drive (plugs/ImgReader/usbdisc.cpp). The browser
+// offers them as a pseudo file; this is the name it goes by in fullPath.
+#define USBDISC_PATH "usbdisc"
+extern "C" const char* usbdisc_open(void);
 char currentPath[512] = "sd:/discs/";
 const int ITEMS_PER_PAGE = 10;
 int currentPage = 0;
@@ -3089,6 +3094,22 @@ bool switchToSD()
 // DIRECTORY LISTING
 // ============================================================================
 
+// The root of the games folder also offers the USB disc drive, first in the
+// list, so a burned Dreamcast disc can be started without an image on the card.
+static void addUsbDiscEntry(const char *dirPath)
+{
+  const char *root = (g_storage_source == STORAGE_SD) ? g_sd_games_root : g_usb_games_root;
+  if (strcmp(dirPath, root) != 0)
+    return;
+
+  int keep = (fileCount < MAX_FILE_LIST) ? fileCount : MAX_FILE_LIST - 1;
+  memmove(&fileList[1], &fileList[0], sizeof(FileEntry) * keep);
+  snprintf(fileList[0].name, sizeof(fileList[0].name), "<USB DISC DRIVE>");
+  strcpy(fileList[0].fullPath, USBDISC_PATH);
+  fileList[0].isDirectory = false;
+  fileCount = keep + 1;
+}
+
 void listFilesInDirectory(const char *dirPath)
 {
   DIR *dir;
@@ -3183,6 +3204,7 @@ void listFilesInDirectory(const char *dirPath)
       fileList[0].isDirectory = false;
       fileCount = 1;
     }
+    addUsbDiscEntry(dirPath);
   }
   else
   {
@@ -3193,6 +3215,7 @@ void listFilesInDirectory(const char *dirPath)
     strcpy(fileList[0].fullPath, "");
     fileList[0].isDirectory = false;
     fileCount = 1;
+    addUsbDiscEntry(dirPath);
   }
 }
 
@@ -6639,6 +6662,25 @@ int displayMenuAndSelectFile()
         listFilesInDirectory(currentPath);
         selectedIndex = 0;
         currentPage = 0;
+      }
+      else if (strcmp(fileList[selectedIndex].fullPath, USBDISC_PATH) == 0)
+      {
+        // Find the drive and read the disc's table of contents now, so a missing
+        // drive or an empty tray is reported here instead of as a failed boot.
+        printf("\033[2J\033[H");
+        printf("Looking for a USB disc drive...\n");
+        VIDEO_SetNextFramebuffer(xfb[fb]);
+        VIDEO_Flush();
+        VIDEO_WaitVSync();
+
+        const char *why = usbdisc_open();   // can take several seconds (spin-up)
+        if (why == NULL)
+          return selectedIndex;
+        printf("ERROR: %s.\n", why);
+        VIDEO_SetNextFramebuffer(xfb[fb]);
+        VIDEO_Flush();
+        VIDEO_WaitVSync();
+        usleep(2500000);
       }
       else
       {

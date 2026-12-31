@@ -284,6 +284,14 @@ Probably ! Wii U has the additional CPU power we need ! Test the overlocked fowa
 
 The Wii can't read those disc format. Maybe if you change the optical drive and with some code implementation, but that's not worth it.
 
+### Can it read a burned Dreamcast disc from a USB disc drive ?
+
+Yes, for CD-R/CD-RW discs (the self-boot discs a .cdi holds). Plug a USB CD/DVD drive into the Wii, put the disc in,
+and pick **<USB DISC DRIVE>**, the first entry in the games folder. The drive is asked for the disc's table of contents
+and for raw 2352-byte sectors, so a multi-session self-boot disc (audio first, data session second) boots the way its
+.cdi would. It is slower than the SD card, and no game preset is matched since there is no file name. A real GD-ROM is
+not handled. The table-of-contents parsing is covered by a host test that needs no Wii toolchain: see `tests/mmc_core_test.cpp`.
+
 ### Can it read CDI/Utopia disc ?
 
 Maybe it's possible, but I don't have time to focus on this. CDI Files on SD Card/USB are supported since alpha 0.28 anyway.
