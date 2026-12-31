@@ -414,6 +414,19 @@ extern "C" {
   int get_special_layout_preset() { return g_special_layout_preset; }
 }
 
+// What sits in the second expansion slot of each standard Dreamcast controller
+// (the first always holds a VMU). 0=VMU (the legacy setup), 1=JUMP PACK: the
+// Puru Puru pack, whose vibration commands rumble the player's Wiimote,
+// GameCube pad or DualShock 3 (drkMapleRumble.cpp). Only the standard
+// controller has expansion slots. Read by dc/maple/maple_cfg.cpp.
+enum { SLOT2_VMU = 0, SLOT2_JUMP_PACK = 1, SLOT2_COUNT };
+static const char *kSlot2Names[SLOT2_COUNT] = { "VMU", "JUMP PACK (RUMBLE)" };
+int g_slot2_preset = SLOT2_VMU;
+
+extern "C" {
+  int get_slot2_preset() { return g_slot2_preset; }
+}
+
 int g_mipmap_preset = 0; // 0=off (legacy base-level-only, fastest), 1=fast (generated GX mip chain + nearest-mip bilinear), 2=trilinear (best quality, halves texture fill rate — e.g. -40% in Test Drive 6)
 
 extern "C" {
@@ -6228,7 +6241,8 @@ bool displayWinCEWarning()
 #define CTRL_PLAYER4    5
 #define CTRL_TYPE       6
 #define CTRL_SPECIAL_LAYOUT 7
-#define CTRL_ROW_COUNT  8
+#define CTRL_SLOT2      8
+#define CTRL_ROW_COUNT  9
 
 static bool ctrl_row_is_display(int row)
 {
@@ -6390,11 +6404,17 @@ bool displayControlsMenu()
         printf(" (D-pad = stick)"); // lone sideways Wiimote only; row stays < 77 chars
     printf("\n");
 
-    // --- Row 8: Wii U GamePad status (display only) ---
+    // --- Row 8: Expansion slot 2 (VMU or Jump Pack) ---
+    printf("%s SLOT 2 PACK     : [< %-20s >]%s\n",
+           (selectedRow == CTRL_SLOT2) ? MENU_CURSOR : MENU_NOCURSOR,
+           kSlot2Names[g_slot2_preset],
+           g_controller_type != 0 ? " (STANDARD pad only)" : "");
+
+    // --- Row 9: Wii U GamePad status (display only) ---
     printf(MENU_PLAIN "    WII U GAMEPAD    : %s\n",
            WiiDRC_Inited() ? "[DETECTED]     (drives Player 1)" : "[NOT DETECTED]");
 
-    // --- Row 9: Sixaxis/DualShock3 (USB) status (display only) ---
+    // --- Row 10: Sixaxis/DualShock3 (USB) status (display only) ---
     {
       int ssCount = SS_ConnectedCount();
       if (!SS_IsEnabled())
@@ -6441,6 +6461,7 @@ bool displayControlsMenu()
         case CTRL_PLAYER4: ctrl_cycle_player_mode(3, -1); break;
         case CTRL_TYPE:    g_controller_type = (g_controller_type + kControllerTypeCount - 1) % kControllerTypeCount; break;
         case CTRL_SPECIAL_LAYOUT: g_special_layout_preset = (g_special_layout_preset + SPECIAL_LAYOUT_COUNT - 1) % SPECIAL_LAYOUT_COUNT; break;
+        case CTRL_SLOT2:   g_slot2_preset = (g_slot2_preset + SLOT2_COUNT - 1) % SLOT2_COUNT; break;
         default: break;
       }
     }
@@ -6453,6 +6474,7 @@ bool displayControlsMenu()
         case CTRL_PLAYER4: ctrl_cycle_player_mode(3, 1); break;
         case CTRL_TYPE:    g_controller_type = (g_controller_type + 1) % kControllerTypeCount; break;
         case CTRL_SPECIAL_LAYOUT: g_special_layout_preset = (g_special_layout_preset + 1) % SPECIAL_LAYOUT_COUNT; break;
+        case CTRL_SLOT2:   g_slot2_preset = (g_slot2_preset + 1) % SLOT2_COUNT; break;
         default: break;
       }
     }
@@ -7105,6 +7127,7 @@ int main(int argc, wchar *argv[])
                                     g_split_screen_preset == 2 ? "MULTI-PASS (2P)" :
                                     g_split_screen_preset == 1 ? "TILE CLIP (2P)" : "OFF (LEGACY)");
     printf("Special Layout : %s\n", kSpecialLayoutNames[g_special_layout_preset]);
+    printf("Slot 2 Pack    : %s\n", kSlot2Names[g_slot2_preset]);
     printf("Mipmaps        : ");
     switch (g_mipmap_preset) {
       case 0: printf("OFF (FASTEST)\n");    break;

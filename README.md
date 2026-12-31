@@ -142,6 +142,13 @@ A console with no Gamecube ports (Wii Family Edition, Wii Mini, Wii U vWii) can
 therefore not enable DS3 support.
 
 
+### Jump Pack (rumble)
+In the CONTROLS menu, set **SLOT 2 PACK** to **JUMP PACK** and the second expansion slot of each standard
+controller holds a Puru Puru pack instead of the second VMU (slot 1 keeps its VMU). The game's vibration
+commands then rumble that player's Wiimote, GameCube pad and DualShock 3 (when DS3 support was switched on at
+boot). Strength below full is made by switching the motor on for that share of the time. A game preset can set it
+with `slot2=jump_pack` in `game_presets.cfg` (`slot2=vmu` resets it). The shaping is covered by a host test that
+needs no Wii toolchain: see `tests/rumble_core_test.cpp`.
 ### USB mouse
 Set **CONTROLLER** to **MOUSE** in the CONTROLS menu and plug a USB mouse into the Wii (it can be plugged in
 later). Left, right and middle button and the wheel are reported like a Dreamcast mouse; the mouse is

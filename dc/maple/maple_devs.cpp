@@ -13,6 +13,7 @@ const char* maple_sega_mouse_name = "Emulated Dreamcast Mouse";
 const char* maple_sega_dreameye_name_1 = "Dreamcast Camera Flash  Devic";
 const char* maple_sega_dreameye_name_2 = "Dreamcast Camera Flash LDevic";
 const char* maple_sega_mic_name = "MicDevice for Dreameye";
+const char* maple_sega_purupuru_name = "Puru Puru Pack";
 
 const char* maple_sega_brand = "Produced By or Under License From SEGA ENTERPRISES,LTD.";
 
@@ -607,6 +608,136 @@ struct maple_sega_vmu: maple_base
 	}	
 };
 
+/*
+	Sega Dreamcast Jump Pack (Puru Puru Pack)
+	Follows Flycast's maple_sega_purupuru. The game's vibration command goes to
+	config->SetVibration(), which drives the pads' motors (drkMapleRumble.cpp).
+*/
+struct maple_sega_purupuru : maple_base
+{
+	u16 AST = 19;			// auto-stop time, in quarter seconds
+	u16 AST_ms = 5000;
+	u32 VIBSET = 0;
+
+	virtual u32 dma(u32 cmd)
+	{
+		switch (cmd)
+		{
+		case MDC_DeviceRequest:
+		case MDC_AllStatusReq:
+			//caps
+			//4
+			w32(MFID_8_Vibration);
+
+			//struct data
+			//3*4
+			w32(0x00000101);
+			w32(0);
+			w32(0);
+
+			//1	area code
+			w8(0xFF);
+			//1	direction
+			w8(0);
+
+			wstr(maple_sega_purupuru_name,30);
+			wstr(maple_sega_brand,60);
+
+			//2 standby current (20 mA)
+			w16(0x00C8);
+			//2 maximum current (160 mA)
+			w16(0x0640);
+
+			if (cmd == MDC_AllStatusReq)
+			{
+				const char* extra = "Version 1.000,1998/11/10,315-6211-AH   ,Vibration Motor:1,Fm:4 - 30Hz,Pow:7     ";
+				wptr(extra, strlen(extra));
+				return MDRS_DeviceStatusAll;
+			}
+			return MDRS_DeviceStatus;
+
+		//last vibration command
+		case MDCF_GetCondition:
+			w32(MFID_8_Vibration);
+			w32(VIBSET);
+			return MDRS_DataTransfer;
+
+		case MDCF_GetMediaInfo:
+			w32(MFID_8_Vibration);
+			// PuruPuru vib specs
+			w32(0x3B07E010);
+			return MDRS_DataTransfer;
+
+		case MDCF_BlockRead:
+			w32(MFID_8_Vibration);
+			w32(0);
+			w16(2);
+			w16(AST);
+			return MDRS_DataTransfer;
+
+		case MDCF_BlockWrite:
+			{
+				// function, pt/phase/block, 2 bytes, then the auto-stop time
+				r32();
+				r32();
+				r8();
+				r8();
+				AST = r8();
+				AST_ms = AST * 250 + 250;
+			}
+			return MDRS_DeviceReply;
+
+		case MDCF_SetCondition:
+			{
+				r32();			// function
+				VIBSET = r32();
+
+				u32 POW_POS = (VIBSET >> 8) & 0x7;
+				u32 POW_NEG = (VIBSET >> 12) & 0x7;
+				u32 FREQ = (VIBSET >> 16) & 0xFF;
+				s32 INC = (VIBSET >> 24) & 0xFF;
+				if (VIBSET & 0x8000)			// INH
+					INC = -INC;
+				else if (!(VIBSET & 0x0800))	// EXH
+					INC = 0;
+				bool CNT = (VIBSET & 1) != 0;
+				u32 POW_MAX = POW_POS > POW_NEG ? POW_POS : POW_NEG;
+				s32 INC_ABS = INC < 0 ? -INC : INC;
+
+				float power = (POW_POS + POW_NEG) / 7.0f;
+				if (power > 1.0f)
+					power = 1.0f;
+
+				u32 duration_ms;
+				if (FREQ > 0 && (!CNT || INC))
+				{
+					u32 d = 1000 * (INC ? INC_ABS * POW_MAX : 1) / FREQ;
+					duration_ms = d < AST_ms ? d : AST_ms;
+				}
+				else
+					duration_ms = AST_ms;
+
+				float inclination;
+				if (INC == 0 || power == 0)
+					inclination = 0.0f;
+				else
+					inclination = FREQ / (1000.0f * INC * POW_MAX);
+
+				config->SetVibration(power, inclination, duration_ms);
+			}
+			return MDRS_DeviceReply;
+
+		case MDC_DeviceReset:
+		case MDC_DeviceKill:
+			return MDRS_DeviceReply;
+
+		default:
+			printf("maple_sega_purupuru: unknown command %d\n", cmd);
+			return MDRE_UnknownCmd;
+		}
+	}
+};
+
 // ============================================================================
 // External update functions defined in the special device .cpp files.
 // Called once per Maple poll (GetCondition) per active port.
@@ -1062,6 +1193,10 @@ maple_device* maple_Create(MapleDeviceType type)
 
 	case MDT_SegaVMU:
 		rv = new maple_sega_vmu();
+		break;
+
+	case MDT_PurupuruPack:
+		rv = new maple_sega_purupuru();
 		break;
 
 	case MDT_LightGun:
