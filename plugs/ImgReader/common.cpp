@@ -2,6 +2,7 @@
 #include "cdi.h"
 #include "mds.h"
 #include "iso9660.h"
+#include "usbdisc.h"
 #include "ioctl.h"
 #include "os_base.h"
 
@@ -12,6 +13,17 @@ u32 NullDriveDiscType;
 DriveIF* CurrDrive;
 DriveIF drives[]=
 {
+	{
+		//burned disc in a USB CD/DVD drive (first, so the "usbdisc" pseudo path never reaches the file readers;
+		//it refuses every real path at once)
+		usbdisc_DriveReadSector,
+		usbdisc_DriveGetTocInfo,
+		usbdisc_DriveGetDiscType,
+		usbdisc_GetSessionsInfo,
+		usbdisc_init,
+		usbdisc_term,
+		"USB disc drive reader"
+	},
 	{
 		//cdi
 		cdi_DriveReadSector,
@@ -166,7 +178,7 @@ bool InitDrive_(char* fn)
 
 	CurrDrive=0;
 
-	for (u32 i=0;i<3;i++)
+	for (u32 i=0;i<sizeof(drives)/sizeof(drives[0]);i++)
 	{
 		if (drives[i].Init(fn))
 		{

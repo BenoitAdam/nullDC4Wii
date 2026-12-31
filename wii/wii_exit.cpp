@@ -80,6 +80,7 @@ extern "C" void gxRend_ExitQuiesce(void);
 // Sixaxis/DualShock3 USB pads (plugs/drkMapleDevices/drkMapleDevices.cpp):
 // closes any device libsicksaxis still has open. No-op when never inited.
 extern "C" void SS_Term(void);
+extern "C" void usbdisc_close(void);   // plugs/ImgReader/usbdisc.cpp
 extern "C" void Mic_Shutdown(void);      // USB microphone (plugs/drkMapleDevices/drkMapleMic.cpp)
 extern "C" void Rumble_StopAll(void);   // Jump Pack motors (plugs/drkMapleDevices/drkMapleRumble.cpp)
 extern "C" void MouseShutdown(void);   // USB mouse (plugs/drkMapleDevices/drkMapleMouse.cpp)
@@ -199,6 +200,8 @@ void WiiExitToLoader(void)
   Mic_Shutdown();     // stops the USB transfer thread, releases the device
   Rumble_StopAll();   // before the pads go: a running Jump Pack vibration must not outlive the game
   SS_Term();
+  step("closing USB disc drive");
+  usbdisc_close();     // no-op unless a burned disc was being read
   MouseShutdown();   // no-op unless the MOUSE controller type started it
   UsbKbd_Shutdown();   // no-op unless the KEYBOARD controller type started it
 
