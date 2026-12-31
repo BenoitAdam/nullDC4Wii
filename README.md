@@ -170,6 +170,16 @@ later). Left, right and middle button and the wheel are reported like a Dreamcas
 player 1's. `Mouse.Sensitivity` in the `[nullDC]` section of `nullDC.cfg` scales the movement in percent
 (default 100). Wiimote - and + still open the in-game menu. The conversion is covered by a host test that
 needs no Wii toolchain: see `tests/mouse_core_test.cpp`.
+### Racing Controller and arcade stick
+Set **CONTROLLER** to **RACING CONTROLLER** or **ARCADE STICK** in the CONTROLS menu (`controller=racing` /
+`controller=arcadestick` in a game preset) for a game that wants one. They read the same input as the standard pad
+and describe themselves like Flycast's `maple_racing_controller` and `maple_ascii_stick`. Racing Controller: the
+pad's stick (left/right) is the wheel, the L and R triggers are the two pedals, Left/Right are derived from the
+wheel the way the real controller does it, and there is no C, D, X, Y or Z. Arcade stick: no analog axes, the pad's
+stick works as the stick (past a threshold) next to the D-pad, plus A B C X Y Z and Start. Both keep their VMU
+slots. The button and wheel logic is covered by a host test that needs no Wii toolchain: see
+`tests/pad_variants_test.cpp`.
+
 ### USB keyboard (Typing of the Dead)
 Set **CONTROLLER** to **KEYBOARD** in the CONTROLS menu and plug a USB keyboard into the Wii. It can be
 plugged in or swapped at any time, even while the game runs. The keyboard is player 1's; the other

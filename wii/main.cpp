@@ -2022,6 +2022,8 @@ extern "C" {
 //   3 = KEYBOARD    Typing of the Dead USB keyboard
 //   4 = FISHING_ROD Sega Bass Fishing rod
 //   5 = MOUSE       Dreamcast mouse, from a USB mouse
+//   6 = RACING      Racing Controller (wheel), steered with the pad's stick
+//   7 = ARCADE_STICK ASCII arcade stick, the pad's stick or D-pad plus A B C X Y Z
 
 int g_controller_type = 0;
 
@@ -2036,8 +2038,10 @@ static const char* kControllerTypeNames[] = {
   "KEYBOARD (Typing of the Dead)",
   "FISHING ROD (Bass Fishing)",
   "MOUSE (USB mouse)",
+  "RACING CONTROLLER (wheel)",
+  "ARCADE STICK (ASCII)",
 };
-static const int kControllerTypeCount = 6;
+static const int kControllerTypeCount = 8;
 
 // ============================================================================
 // DEBUG MODE
@@ -6402,6 +6406,8 @@ bool displayControlsMenu()
       case 3: printf("[< KEYBOARD          >]"); break;
       case 4: printf("[< FISHING ROD       >]"); break;
       case 5: printf("[< MOUSE             >]"); break;
+      case 6: printf("[< RACING CONTROLLER >]"); break;
+      case 7: printf("[< ARCADE STICK      >]"); break;
     }
     switch (g_controller_type) {
       case 1: printf(" (Needs Sensor Bar + IR)"); break;
@@ -6409,6 +6415,8 @@ bool displayControlsMenu()
       case 3: printf(" (USB keyboard or D-pad)"); break;
       case 4: printf(" (Motion controls)");        break;
       case 5: printf(" (Plug in a USB mouse)");    break;
+      case 6: printf(" (Stick=wheel, L/R=pedals)"); break;
+      case 7: printf(" (Stick or D-pad)");         break;
       default: break;
     }
     printf("\n");

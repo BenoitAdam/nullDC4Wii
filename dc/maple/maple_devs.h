@@ -12,6 +12,8 @@ enum MapleDeviceType
 	MDT_Keyboard,       // DC keyboard / Typing of Dead (drkMapleKeyboard.cpp)
 	MDT_FishingRod,     // Sega Bass Fishing rod         (drkMapleFishingRod.cpp)
 	MDT_Mouse,          // DC mouse, from a USB mouse    (drkMapleMouse.cpp)
+	MDT_RacingController, // Racing Controller: a wheel, read from the pad (pad_variants.h)
+	MDT_AsciiStick,     // ASCII arcade stick, read from the pad          (pad_variants.h)
 
 	MDT_Count
 };
