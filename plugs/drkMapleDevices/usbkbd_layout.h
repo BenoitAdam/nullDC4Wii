@@ -3,7 +3,7 @@
 // A USB keyboard reports key POSITIONS, named after the US key that sits there:
 // the key a French keyboard labels A is reported as Q. The Dreamcast keyboard
 // does the same and leaves the letters to the game, which usually only knows
-// the US (or Japanese) arrangement. So for FR / DE / IT each key is turned here
+// the US (or Japanese) arrangement. So for every other layout each key is turned here
 // into the US key, with the US shift state, that types the same character, and
 // the game is told it has a US keyboard (maple_devs.cpp keyboard_layout()).
 //
@@ -27,7 +27,8 @@
 #include "osk_core.h"   // osk_hid_for_char(): character -> US key + shift
 
 // Same numbering as g_keyboard_layout_preset (wii/main.cpp).
-enum { KBL_US = 0, KBL_FR, KBL_DE, KBL_IT, KBL_JP, KBL_COUNT };
+enum { KBL_US = 0, KBL_FR, KBL_DE, KBL_IT, KBL_JP,
+       KBL_ES, KBL_PT, KBL_LATAM, KBL_BR, KBL_COUNT };
 
 #define KBL_MOD_SHIFTS 0x22     // L-Shift | R-Shift
 #define KBL_MOD_LSHIFT 0x02
@@ -89,6 +90,118 @@ static const KblKey kKblIT[] =
     { 0x37, '.',  ':',  0,    0 }, { 0x38, '-',  '_',  0,    0 },
     { 0x64, '<',  '>',  0,    0 },
 };
+static const KblKey kKblES[] =
+{
+    { 0x1E, '1', '!', '|', 0 },
+    { 0x1F, '2', '"', '@', 0 },
+    { 0x20, '3', 0, '#', 0 },
+    { 0x21, '4', '$', '~', 0 },
+    { 0x22, '5', '%', 0, 0 },
+    { 0x23, '6', '&', 0, 0 },
+    { 0x24, '7', '/', 0, 0 },
+    { 0x25, '8', '(', 0, 0 },
+    { 0x26, '9', ')', 0, 0 },
+    { 0x27, '0', '=', 0, 0 },
+    { 0x2D, '\'', '?', 0, 0 },
+    { 0x2E, 0, 0, 0, 0 },
+    { 0x2F, '`', '^', '[', 0 },
+    { 0x30, '+', '*', ']', 0 },
+    { 0x31, 0, 0, '}', 0 },
+    { 0x32, 0, 0, '}', 0 },
+    { 0x33, 0, 0, 0, 0 },
+    { 0x34, 0, 0, '{', 0 },
+    { 0x35, 0, 0, '\\', 0 },
+    { 0x36, ',', ';', 0, 0 },
+    { 0x37, '.', ':', 0, 0 },
+    { 0x38, '-', '_', 0, 0 },
+    { 0x64, '<', '>', 0, 0 },
+};
+static const KblKey kKblPT[] =
+{
+    { 0x1E, '1', '!', 0, 0 },
+    { 0x1F, '2', '"', '@', 0 },
+    { 0x20, '3', '#', 0, 0 },
+    { 0x21, '4', '$', 0, 0 },
+    { 0x22, '5', '%', 0, 0 },
+    { 0x23, '6', '&', 0, 0 },
+    { 0x24, '7', '/', '{', 0 },
+    { 0x25, '8', '(', '[', 0 },
+    { 0x26, '9', ')', ']', 0 },
+    { 0x27, '0', '=', '}', 0 },
+    { 0x2D, '\'', '?', 0, 0 },
+    { 0x2E, 0, 0, 0, 0 },
+    { 0x2F, '+', '*', 0, 0 },
+    { 0x30, 0, '`', 0, 0 },
+    { 0x31, '~', '^', 0, 0 },
+    { 0x32, '~', '^', 0, 0 },
+    { 0x33, 0, 0, 0, 0 },
+    { 0x34, 0, 0, 0, 0 },
+    { 0x35, '\\', '|', 0, 0 },
+    { 0x36, ',', ';', 0, 0 },
+    { 0x37, '.', ':', 0, 0 },
+    { 0x38, '-', '_', 0, 0 },
+    { 0x64, '<', '>', 0, 0 },
+};
+// Latin American Spanish: one layout for Mexico, Argentina, Colombia, Chile...
+static const KblKey kKblLA[] =
+{
+    { 0x14, 'q', 'Q', '@', 0 },
+    { 0x1E, '1', '!', 0, 0 },
+    { 0x1F, '2', '"', 0, 0 },
+    { 0x20, '3', '#', 0, 0 },
+    { 0x21, '4', '$', 0, 0 },
+    { 0x22, '5', '%', 0, 0 },
+    { 0x23, '6', '&', 0, 0 },
+    { 0x24, '7', '/', 0, 0 },
+    { 0x25, '8', '(', 0, 0 },
+    { 0x26, '9', ')', 0, 0 },
+    { 0x27, '0', '=', 0, 0 },
+    { 0x2D, '\'', '?', '\\', 0 },
+    { 0x2E, 0, 0, 0, 0 },
+    { 0x2F, 0, 0, 0, 0 },
+    { 0x30, '+', '*', '~', 0 },
+    { 0x31, '}', ']', '`', 0 },
+    { 0x32, '}', ']', '`', 0 },
+    { 0x33, 0, 0, 0, 0 },
+    { 0x34, '{', '[', '^', 0 },
+    { 0x35, '|', 0, 0, 0 },
+    { 0x36, ',', ';', 0, 0 },
+    { 0x37, '.', ':', 0, 0 },
+    { 0x38, '-', '_', 0, 0 },
+    { 0x64, '<', '>', 0, 0 },
+};
+// Brazilian ABNT2. 0x87 is its extra key left of right Shift, 0x85 the extra
+// keypad dot.
+static const KblKey kKblBR[] =
+{
+    { 0x14, 'q', 'Q', '/', 0 },
+    { 0x1A, 'w', 'W', '?', 0 },
+    { 0x1E, '1', '!', 0, 0 },
+    { 0x1F, '2', '@', 0, 0 },
+    { 0x20, '3', '#', 0, 0 },
+    { 0x21, '4', '$', 0, 0 },
+    { 0x22, '5', '%', 0, 0 },
+    { 0x23, '6', 0, 0, 0 },
+    { 0x24, '7', '&', 0, 0 },
+    { 0x25, '8', '*', 0, 0 },
+    { 0x26, '9', '(', 0, 0 },
+    { 0x27, '0', ')', 0, 0 },
+    { 0x2D, '-', '_', 0, 0 },
+    { 0x2E, '=', '+', 0, 0 },
+    { 0x2F, 0, '`', 0, 0 },
+    { 0x30, '[', '{', 0, 0 },
+    { 0x31, ']', '}', 0, 0 },
+    { 0x32, ']', '}', 0, 0 },
+    { 0x33, 0, 0, 0, 0 },
+    { 0x34, '~', '^', 0, 0 },
+    { 0x35, '\'', '"', 0, 0 },
+    { 0x36, ',', '<', 0, 0 },
+    { 0x37, '.', '>', 0, 0 },
+    { 0x38, ';', ':', 0, 0 },
+    { 0x64, '\\', '|', 0, 0 },
+    { 0x87, '/', '?', 0, 0 },
+    { 0x85, '.', '.', 0, 0 },
+};
 
 // Shift state a translated key needs. LIVE = whatever is really held (letters
 // and keys that pass through).
@@ -104,18 +217,29 @@ struct KblState
 
 static inline void kbl_reset(KblState *s) { memset(s, 0, sizeof(*s)); }
 
+// The layout's table and its size, or 0 for US and JP (nothing to translate).
+static inline const KblKey *kbl_table(int layout, unsigned *n)
+{
+#define KBL_TABLE(t) *n = sizeof(t) / sizeof(t[0]); return t
+    switch (layout)
+    {
+    case KBL_FR:    KBL_TABLE(kKblFR);
+    case KBL_DE:    KBL_TABLE(kKblDE);
+    case KBL_IT:    KBL_TABLE(kKblIT);
+    case KBL_ES:    KBL_TABLE(kKblES);
+    case KBL_PT:    KBL_TABLE(kKblPT);
+    case KBL_LATAM: KBL_TABLE(kKblLA);
+    case KBL_BR:    KBL_TABLE(kKblBR);
+    default:        *n = 0; return 0;
+    }
+#undef KBL_TABLE
+}
+
 static inline KblHeld kbl_translate(int layout, uint8_t code, uint8_t mods)
 {
     KblHeld h = { code, code, KBL_SHIFT_LIVE };
-    const KblKey *table = 0;
-    unsigned n = 0;
-    switch (layout)
-    {
-    case KBL_FR: table = kKblFR; n = sizeof(kKblFR) / sizeof(kKblFR[0]); break;
-    case KBL_DE: table = kKblDE; n = sizeof(kKblDE) / sizeof(kKblDE[0]); break;
-    case KBL_IT: table = kKblIT; n = sizeof(kKblIT) / sizeof(kKblIT[0]); break;
-    default: return h;
-    }
+    unsigned n;
+    const KblKey *table = kbl_table(layout, &n);
 
     for (unsigned i = 0; i < n; i++)
     {
@@ -149,7 +273,8 @@ static inline KblHeld kbl_translate(int layout, uint8_t code, uint8_t mods)
 // modifiers and keys (press order, 0 = empty).
 static inline void kbl_apply(KblState *s, int layout, uint8_t *mods, uint8_t keys[USBKBD_SLOTS])
 {
-    if (layout != KBL_FR && layout != KBL_DE && layout != KBL_IT)
+    unsigned n;
+    if (!kbl_table(layout, &n))
     {
         s->count = 0;
         return;

@@ -35,7 +35,7 @@
 #include <wiiuse/wpad.h>
 #include "dc/dc.h"
 #include "wii_usbkbd.h"          // USB keyboard (libwiikeyboard)
-#include "usbkbd_layout.h"       // FR / DE / IT keyboards -> US keys
+#include "usbkbd_layout.h"       // national keyboards -> US keys
 #include "osk_core.h"            // on-screen keyboard: queued text typed as key presses
 #include "wii/wii_ingame_menu.h" // in-game overlay menu opened by the exit combo
 
@@ -185,7 +185,7 @@ void UpdateKeyboardState(u32 port)
 
     // Player 1 owns the USB keyboard. It reports the raw HID usage codes, which
     // is exactly what the Dreamcast keyboard sends, so on a US or JP keyboard
-    // they pass straight through; kbl_apply() turns FR / DE / IT keys into US ones.
+    // they pass straight through; kbl_apply() turns other layouts into US keys.
     if (port == 0 && UsbKbd_Connected())
     {
         UsbKbd_Snapshot(&kb_report[port].modifiers, kb_report[port].keys);

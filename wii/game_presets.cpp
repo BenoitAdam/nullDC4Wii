@@ -1323,8 +1323,8 @@
                                 game, or picked by hand on the CONTROLS menu,
                                 stayed active for every game chosen afterwards
                                 in the same session.
-        keyboard_layout=fr  <- us/fr/de/it/jp, the USB keyboard plugged in
-                                for controller=keyboard (see main.cpp
+        keyboard_layout=fr  <- us/fr/de/it/jp/es/pt/latam/br, the USB
+                                keyboard plugged in for controller=keyboard (see main.cpp
                                 g_keyboard_layout_preset, usbkbd_layout.h).
                                 It describes the player's keyboard, not the
                                 game, so [default] leaves it unset: the
@@ -2313,6 +2313,10 @@ static int parse_keyboard_layout(const char* v)
     if (key_eq(v, "de") || key_eq(v, "qwertz"))  return 2;
     if (key_eq(v, "it"))                         return 3;
     if (key_eq(v, "jp"))                         return 4;
+    if (key_eq(v, "es"))                         return 5;
+    if (key_eq(v, "pt"))                         return 6;
+    if (key_eq(v, "latam"))                      return 7;
+    if (key_eq(v, "br") || key_eq(v, "abnt2"))   return 8;
     printf("[game_presets] Unknown keyboard_layout value: '%s'\n", v);
     return -1;
 }

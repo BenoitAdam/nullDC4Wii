@@ -87,6 +87,60 @@ int main()
     ROW(KBL_IT, 0,  bottom, "<zxcvbnm,.-");
     ROW(KBL_IT, SH, bottom, ">ZXCVBNM;:_");
 
+    ROW(KBL_ES, 0,  digits, "1234567890'\1");
+    ROW(KBL_ES, SH, digits, "!\"\1$%&/()=?\1");
+    ROW(KBL_ES, AG, digits, "|@#~\1\1");
+    ROW(KBL_ES, 0,  top,    "qwertyuiop`+");
+    ROW(KBL_ES, SH, top,    "QWERTYUIOP^*");
+    ROW(KBL_ES, AG, top + 10, "[]");
+    ROW(KBL_ES, 0,  home,   "asdfghjkl\1\1\1");
+    ROW(KBL_ES, AG, home + 10, "{}");
+    ROW(KBL_ES, 0,  bottom, "<zxcvbnm,.-");
+    ROW(KBL_ES, SH, bottom, ">ZXCVBNM;:_");
+
+    ROW(KBL_PT, 0,  digits, "1234567890'\1");
+    ROW(KBL_PT, SH, digits, "!\"#$%&/()=?\1");
+    ROW(KBL_PT, AG, digits + 1, "@\1\1\1\1{[]}");
+    ROW(KBL_PT, 0,  top,    "qwertyuiop+\1");
+    ROW(KBL_PT, SH, top,    "QWERTYUIOP*`");
+    ROW(KBL_PT, 0,  home,   "asdfghjkl\1\1~");
+    ROW(KBL_PT, SH, home,   "ASDFGHJKL\1\1^");
+    ROW(KBL_PT, 0,  bottom, "<zxcvbnm,.-");
+    ROW(KBL_PT, SH, bottom, ">ZXCVBNM;:_");
+
+    ROW(KBL_LATAM, 0,  digits, "1234567890'\1");
+    ROW(KBL_LATAM, SH, digits, "!\"#$%&/()=?\1");
+    ROW(KBL_LATAM, AG, digits + 10, "\\");
+    ROW(KBL_LATAM, 0,  top,    "qwertyuiop\1+");
+    ROW(KBL_LATAM, SH, top,    "QWERTYUIOP\1*");
+    ROW(KBL_LATAM, AG, top,    "@");
+    ROW(KBL_LATAM, AG, top + 11, "~");
+    ROW(KBL_LATAM, 0,  home,   "asdfghjkl\1{}");
+    ROW(KBL_LATAM, SH, home,   "ASDFGHJKL\1[]");
+    ROW(KBL_LATAM, AG, home + 10, "^`");
+    ROW(KBL_LATAM, 0,  bottom, "<zxcvbnm,.-");
+    ROW(KBL_LATAM, SH, bottom, ">ZXCVBNM;:_");
+
+    static const uint8_t abnt_slash[] = { 0x87 };
+    ROW(KBL_BR, 0,  digits, "1234567890-=");
+    ROW(KBL_BR, SH, digits, "!@#$%\1&*()_+");
+    ROW(KBL_BR, 0,  top,    "qwertyuiop\1[");
+    ROW(KBL_BR, SH, top,    "QWERTYUIOP`{");
+    ROW(KBL_BR, AG, top,    "/?");
+    ROW(KBL_BR, 0,  home,   "asdfghjkl\1~]");
+    ROW(KBL_BR, SH, home,   "ASDFGHJKL\1^}");
+    ROW(KBL_BR, 0,  bottom, "\\zxcvbnm,.;");
+    ROW(KBL_BR, SH, bottom, "|ZXCVBNM<>:");
+    ROW(KBL_BR, 0,  abnt_slash, "/");
+    ROW(KBL_BR, SH, abnt_slash, "?");
+
+    // the key left of 1
+    static const uint8_t corner[] = { 0x35 };
+    ROW(KBL_ES, AG, corner, "\\");
+    ROW(KBL_PT, 0,  corner, "\\");  ROW(KBL_PT, SH, corner, "|");
+    ROW(KBL_LATAM, 0, corner, "|");
+    ROW(KBL_BR, 0,  corner, "'");   ROW(KBL_BR, SH, corner, "\"");
+
     // US and JP leave every report alone
     for (int l = 0; l < 2; l++)
     {
@@ -98,7 +152,7 @@ int main()
 
     // Enter, Escape, Backspace, Space, arrows, F1, keypad pass through with their modifiers
     static const uint8_t pass[] = { 0x28,0x29,0x2A,0x2C,0x4F,0x50,0x51,0x52,0x3A,0x59 };
-    for (int l = KBL_FR; l <= KBL_IT; l++)
+    for (int l = KBL_FR; l < KBL_COUNT; l++)
         for (unsigned i = 0; i < sizeof(pass); i++)
         {
             KblState s; kbl_reset(&s);

@@ -2049,7 +2049,7 @@ static const int kControllerTypeCount = 8;
 
 // KEYBOARD LAYOUT - which USB keyboard is plugged in (KEYBOARD controller only).
 // A USB keyboard sends key positions, not letters, and games usually only know
-// the US arrangement. FR / DE / IT turn each key into the US key that types the
+// the US arrangement. All but US and JP turn each key into the US key that types the
 // same character and tell the game it has a US keyboard; JP translates nothing
 // and tells the game it has a Japanese one. US (default) is the untouched path,
 // where nullDC.cfg [nullDC] Keyboard.Layout still picks what the game is told.
@@ -2062,8 +2062,9 @@ extern "C" {
 
 static const char* const kKeyboardLayoutNames[] = {
   "US QWERTY", "FR AZERTY", "DE QWERTZ", "IT QWERTY", "JP",
+  "ES SPAIN", "PT PORTUGAL", "LATIN AMERICA", "BR BRAZIL ABNT2",
 };
-static const int kKeyboardLayoutCount = 5;
+static const int kKeyboardLayoutCount = 9;
 
 // ============================================================================
 // DEBUG MODE

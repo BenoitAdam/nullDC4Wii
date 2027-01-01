@@ -196,9 +196,9 @@ plugged in or swapped at any time, even while the game runs. The keyboard is pla
 players keep the Wiimote D-pad fallback (D-pad = arrows, A = Enter, B = Escape, 1 = Space), because
 the Wii's keyboard library drives one USB keyboard. Wiimote - and + still open the in-game menu.
 Set **KEYBOARD LAYOUT** in the same menu to the keyboard you plug in: US QWERTY (default), FR AZERTY, DE QWERTZ,
-IT QWERTY or JP. For FR, DE and IT each key is turned into the US key that types the same character, so the game does
+IT QWERTY, JP, ES (Spain), PT (Portugal), LATIN AMERICA (Spanish) or BR (Brazil ABNT2). Except for US and JP, each key is turned into the US key that types the same character, so the game does
 not have to know your keyboard; accented letters do nothing. JP sends the keys as they are and tells the game the
-keyboard is Japanese. To keep your choice, set `keyboard_layout=us/fr/de/it/jp` in the `[default]` section of
+keyboard is Japanese. To keep your choice, set `keyboard_layout=us/fr/de/it/jp/es/pt/latam/br` in the `[default]` section of
 `game_presets.cfg`.
 With KEYBOARD LAYOUT on US, the game is told it has a US 104-key keyboard; to report another one without converting any key (the
 Japanese release of a typing game may insist on a Japanese one) set `Keyboard.Layout` in the `[nullDC]`
