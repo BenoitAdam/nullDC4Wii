@@ -1129,8 +1129,17 @@ const char* maple_sega_keyboard_name_local = "Emulated Dreamcast Keyboard";
 // 1=JP 2=US 3=UK 4=GE 5=FR 6=IT 7=SP 8=SW 9=CH 10=NL 11=PT. nullDC.cfg,
 // [nullDC] Keyboard.Layout, default 2 (US). The Japanese release of a typing
 // game may refuse anything but a Japanese keyboard, so this is the knob.
+// That is for the KEYBOARD LAYOUT preset on US. FR / DE / IT always report US,
+// because usbkbd_layout.h has already turned the keys into US ones; JP reports JP.
+extern "C" int get_keyboard_layout_preset();	// wii/main.cpp: 0=US 1=FR 2=DE 3=IT 4=JP
 static u8 keyboard_layout()
 {
+	int preset = get_keyboard_layout_preset();
+	if (preset == 4)
+		return 1;
+	if (preset != 0)
+		return 2;
+
 	static s32 layout = -1;
 	if (layout < 0)
 	{

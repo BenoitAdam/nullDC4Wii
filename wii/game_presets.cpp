@@ -1323,6 +1323,13 @@
                                 game, or picked by hand on the CONTROLS menu,
                                 stayed active for every game chosen afterwards
                                 in the same session.
+        keyboard_layout=fr  <- us/fr/de/it/jp, the USB keyboard plugged in
+                                for controller=keyboard (see main.cpp
+                                g_keyboard_layout_preset, usbkbd_layout.h).
+                                It describes the player's keyboard, not the
+                                game, so [default] leaves it unset: the
+                                choice made on the CONTROLS menu then stays
+                                for every game of the session.
         slot2=vmu           <- vmu/jump_pack/mic, what sits in the second
                                 expansion slot of each standard controller
                                 (the first always holds a VMU). jump_pack is
@@ -1636,6 +1643,7 @@ extern int g_vbl_flip_fix_preset;
 extern int g_strip_dedup_preset;
 extern int g_player_count;
 extern int g_controller_type;
+extern int g_keyboard_layout_preset;
 extern int g_framebuffer_2d;
 extern int g_fmv_format_preset;
 
@@ -1697,6 +1705,7 @@ struct GamePreset
     int vertex_color;
     int players;
     int controller;
+    int keyboard_layout;
     int framebuffer_2d;
     int fmv_format;
     int blend_mode;
@@ -2296,6 +2305,18 @@ static int parse_controller(const char* v)
     return -1;
 }
 
+// keyboard_layout: names only, same numbering as g_keyboard_layout_preset.
+static int parse_keyboard_layout(const char* v)
+{
+    if (key_eq(v, "us") || key_eq(v, "qwerty"))  return 0;
+    if (key_eq(v, "fr") || key_eq(v, "azerty"))  return 1;
+    if (key_eq(v, "de") || key_eq(v, "qwertz"))  return 2;
+    if (key_eq(v, "it"))                         return 3;
+    if (key_eq(v, "jp"))                         return 4;
+    printf("[game_presets] Unknown keyboard_layout value: '%s'\n", v);
+    return -1;
+}
+
 // SH4 underclock: effective SH4 clock in MHz. The menu steps 150..200 by 5, but
 // the .cfg accepts any integer in [150,200] (clamped). Returns -1 on garbage so
 // the field is left at the user/UI value.
@@ -2356,6 +2377,7 @@ static void apply_kv(GamePreset* p, const char* key, const char* val)
     else if (key_eq(key, "vertex_color")) p->vertex_color = parse_bool(val);
     else if (key_eq(key, "players"))    p->players    = parse_players(val);
     else if (key_eq(key, "controller")) p->controller = parse_controller(val);
+    else if (key_eq(key, "keyboard_layout")) p->keyboard_layout = parse_keyboard_layout(val);
     else if (key_eq(key, "framebuffer_2d")) p->framebuffer_2d = parse_bool(val);
     else if (key_eq(key, "fmv_format"))     p->fmv_format     = parse_fmv_format(val);
     else if (key_eq(key, "blend_mode"))     p->blend_mode     = parse_bool(val);
@@ -2514,6 +2536,7 @@ static void preset_clear(GamePreset* cur)
     cur->render_delay = -1;
     cur->vertex_color = -1;
     cur->players  = cur->controller                                  = -1;
+    cur->keyboard_layout = -1;
     cur->ppz_write = -1;
     cur->trans_zwrite = -1;
     cur->sprite_color = -1;
@@ -2721,6 +2744,7 @@ static void preset_apply_fields(const GamePreset* p)
     if (p->vertex_color >= 0) { g_vertex_color_preset = p->vertex_color; printf("  vertex_color -> %d\n", p->vertex_color); }
     if (p->players    >= 0) { g_player_count          = p->players;    printf("  players    -> %d\n", p->players);    }
     if (p->controller >= 0) { g_controller_type       = p->controller; printf("  controller -> %d\n", p->controller); }
+    if (p->keyboard_layout >= 0) { g_keyboard_layout_preset = p->keyboard_layout; printf("  keyboard_layout -> %d\n", p->keyboard_layout); }
     if (p->framebuffer_2d >= 0) { g_framebuffer_2d    = p->framebuffer_2d; printf("  framebuffer_2d -> %d\n", p->framebuffer_2d); }
     if (p->fmv_format     >= 0) { g_fmv_format_preset = p->fmv_format;     printf("  fmv_format     -> %d\n", p->fmv_format);     }
     if (p->blend_mode     >= 0) { g_blend_mode_preset = p->blend_mode;     printf("  blend_mode     -> %d\n", p->blend_mode);     }

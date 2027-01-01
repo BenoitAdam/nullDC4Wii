@@ -2047,6 +2047,24 @@ static const char* kControllerTypeNames[] = {
 };
 static const int kControllerTypeCount = 8;
 
+// KEYBOARD LAYOUT - which USB keyboard is plugged in (KEYBOARD controller only).
+// A USB keyboard sends key positions, not letters, and games usually only know
+// the US arrangement. FR / DE / IT turn each key into the US key that types the
+// same character and tell the game it has a US keyboard; JP translates nothing
+// and tells the game it has a Japanese one. US (default) is the untouched path,
+// where nullDC.cfg [nullDC] Keyboard.Layout still picks what the game is told.
+// Same numbering as KBL_* in plugs/drkMapleDevices/usbkbd_layout.h.
+int g_keyboard_layout_preset = 0;
+
+extern "C" {
+  int get_keyboard_layout_preset() { return g_keyboard_layout_preset; }
+}
+
+static const char* const kKeyboardLayoutNames[] = {
+  "US QWERTY", "FR AZERTY", "DE QWERTZ", "IT QWERTY", "JP",
+};
+static const int kKeyboardLayoutCount = 5;
+
 // ============================================================================
 // DEBUG MODE
 // ============================================================================
@@ -6298,9 +6316,10 @@ bool displayWinCEWarning()
 #define CTRL_PLAYER3    4
 #define CTRL_PLAYER4    5
 #define CTRL_TYPE       6
-#define CTRL_SPECIAL_LAYOUT 7
-#define CTRL_SLOT2      8
-#define CTRL_ROW_COUNT  9
+#define CTRL_KB_LAYOUT  7
+#define CTRL_SPECIAL_LAYOUT 8
+#define CTRL_SLOT2      9
+#define CTRL_ROW_COUNT  10
 
 static bool ctrl_row_is_display(int row)
 {
@@ -6450,7 +6469,14 @@ bool displayControlsMenu()
     }
     printf("\n");
 
-    // --- Row 7: Special controller layout ---
+    // --- Row 7: USB keyboard layout ---
+    printf("%s KEYBOARD LAYOUT : [< %-20s >]%s\n",
+           (selectedRow == CTRL_KB_LAYOUT) ? MENU_CURSOR : MENU_NOCURSOR,
+           kKeyboardLayoutNames[g_keyboard_layout_preset],
+           g_controller_type != 3 ? " (KEYBOARD only)"
+             : (g_keyboard_layout_preset == 4 ? " (for JP releases)" : ""));
+
+    // --- Row 8: Special controller layout ---
     printf("%s SPECIAL LAYOUT  : [< %-20s >]",
            (selectedRow == CTRL_SPECIAL_LAYOUT) ? MENU_CURSOR : MENU_NOCURSOR,
            kSpecialLayoutNames[g_special_layout_preset]);
@@ -6466,18 +6492,18 @@ bool displayControlsMenu()
         printf(" (D-pad = stick)"); // lone sideways Wiimote only; row stays < 77 chars
     printf("\n");
 
-    // --- Row 8: Expansion slot 2 (VMU or Jump Pack) ---
+    // --- Row 9: Expansion slot 2 (VMU or Jump Pack) ---
     printf("%s SLOT 2 PACK     : [< %-20s >]%s\n",
            (selectedRow == CTRL_SLOT2) ? MENU_CURSOR : MENU_NOCURSOR,
            kSlot2Names[g_slot2_preset],
            g_controller_type != 0 ? " (STANDARD pad only)"
              : (g_slot2_preset == SLOT2_MIC ? " (player 1, e.g. Seaman)" : ""));
 
-    // --- Row 9: Wii U GamePad status (display only) ---
+    // --- Row 10: Wii U GamePad status (display only) ---
     printf(MENU_PLAIN "    WII U GAMEPAD    : %s\n",
            WiiDRC_Inited() ? "[DETECTED]     (drives Player 1)" : "[NOT DETECTED]");
 
-    // --- Row 10: Sixaxis/DualShock3 (USB) status (display only) ---
+    // --- Row 11: Sixaxis/DualShock3 (USB) status (display only) ---
     {
       int ssCount = SS_ConnectedCount();
       if (!SS_IsEnabled())
@@ -6523,6 +6549,7 @@ bool displayControlsMenu()
         case CTRL_PLAYER3: ctrl_cycle_player_mode(2, -1); break;
         case CTRL_PLAYER4: ctrl_cycle_player_mode(3, -1); break;
         case CTRL_TYPE:    g_controller_type = (g_controller_type + kControllerTypeCount - 1) % kControllerTypeCount; break;
+        case CTRL_KB_LAYOUT: g_keyboard_layout_preset = (g_keyboard_layout_preset + kKeyboardLayoutCount - 1) % kKeyboardLayoutCount; break;
         case CTRL_SPECIAL_LAYOUT: g_special_layout_preset = (g_special_layout_preset + SPECIAL_LAYOUT_COUNT - 1) % SPECIAL_LAYOUT_COUNT; break;
         case CTRL_SLOT2:   g_slot2_preset = (g_slot2_preset + SLOT2_COUNT - 1) % SLOT2_COUNT; break;
         default: break;
@@ -6536,6 +6563,7 @@ bool displayControlsMenu()
         case CTRL_PLAYER3: ctrl_cycle_player_mode(2, 1); break;
         case CTRL_PLAYER4: ctrl_cycle_player_mode(3, 1); break;
         case CTRL_TYPE:    g_controller_type = (g_controller_type + 1) % kControllerTypeCount; break;
+        case CTRL_KB_LAYOUT: g_keyboard_layout_preset = (g_keyboard_layout_preset + 1) % kKeyboardLayoutCount; break;
         case CTRL_SPECIAL_LAYOUT: g_special_layout_preset = (g_special_layout_preset + 1) % SPECIAL_LAYOUT_COUNT; break;
         case CTRL_SLOT2:   g_slot2_preset = (g_slot2_preset + 1) % SLOT2_COUNT; break;
         default: break;
@@ -7367,6 +7395,7 @@ int main(int argc, wchar *argv[])
     printf("Controller     : %s\n",
       (g_controller_type >= 0 && g_controller_type < kControllerTypeCount)
         ? kControllerTypeNames[g_controller_type] : "UNKNOWN");
+    printf("Keyboard Layout: %s\n", kKeyboardLayoutNames[g_keyboard_layout_preset]);
 
     if (g_controller_type == 1)
       printf("               (Light gun: make sure Sensor Bar is on!)\n");

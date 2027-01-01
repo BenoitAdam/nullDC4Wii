@@ -35,6 +35,7 @@
 #include <wiiuse/wpad.h>
 #include "dc/dc.h"
 #include "wii_usbkbd.h"          // USB keyboard (libwiikeyboard)
+#include "usbkbd_layout.h"       // FR / DE / IT keyboards -> US keys
 #include "osk_core.h"            // on-screen keyboard: queued text typed as key presses
 #include "wii/wii_ingame_menu.h" // in-game overlay menu opened by the exit combo
 
@@ -74,6 +75,9 @@ extern "C"
 }
 
 extern "C" int get_player_count(void);
+extern "C" int get_keyboard_layout_preset(void);   // KBL_* (usbkbd_layout.h)
+
+static KblState s_layout;
 
 // ============================================================================
 // USB HID modifier byte bit definitions (same as USB spec / DC spec)
@@ -173,13 +177,20 @@ void UpdateKeyboardState(u32 port)
     // so menu navigation cannot type into the game. The menu itself is driven
     // host-side.
     if (InGameMenu_SuppressInput())
+    {
+        if (port == 0)
+            kbl_reset(&s_layout);
         return;
+    }
 
     // Player 1 owns the USB keyboard. It reports the raw HID usage codes, which
-    // is exactly what the Dreamcast keyboard sends, so they pass straight through.
+    // is exactly what the Dreamcast keyboard sends, so on a US or JP keyboard
+    // they pass straight through; kbl_apply() turns FR / DE / IT keys into US ones.
     if (port == 0 && UsbKbd_Connected())
     {
         UsbKbd_Snapshot(&kb_report[port].modifiers, kb_report[port].keys);
+        kbl_apply(&s_layout, get_keyboard_layout_preset(),
+                  &kb_report[port].modifiers, kb_report[port].keys);
         PollOverlayCombo(port);
     }
     else
