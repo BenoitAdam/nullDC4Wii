@@ -33,6 +33,24 @@ u32 FASTCALL libPvr_ReadReg(u32 addr, u32 size)
 	return PvrReg(addr, u32);
 }
 
+// SYS GATE: registers the line plan reads (CalculateSync and the event lines).
+static INLINE bool spg_plan_reg(u32 addr)
+{
+	switch (addr)
+	{
+		case FB_R_CTRL_addr:
+		case SPG_HBLANK_INT_addr:
+		case SPG_VBLANK_INT_addr:
+		case SPG_CONTROL_addr:
+		case SPG_LOAD_addr:
+		case SPG_VBLANK_addr:
+		case SCALER_CTL_addr:
+			return true;
+		default:
+			return false;
+	}
+}
+
 void FASTCALL libPvr_WriteReg(u32 paddr, u32 data, u32 size)
 {
 	// Same constraint as reads -- PVR registers are 32-bit only.
@@ -41,6 +59,14 @@ void FASTCALL libPvr_WriteReg(u32 paddr, u32 data, u32 size)
 		return;
 
 	u32 addr = paddr & RegMask;
+
+	// The skipped slices run at the old video setup, then the next slice end plans
+	// again. No slice can end inside this call, so the kick may come before the write.
+	if (g_sys_gate_on && spg_plan_reg(addr))
+	{
+		sys_gate_sync_slow();
+		sys_gate_kick_slow();
+	}
 
 	switch (addr)
 	{

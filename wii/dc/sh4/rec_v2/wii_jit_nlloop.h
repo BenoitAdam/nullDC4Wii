@@ -18,6 +18,10 @@
 // Loop 0.9 (DOA2, Crazy Taxi, Crazy Taxi 2, Power Stone 2, Shenmue II,
 // Daytona USA 2001, Fighting Vipers 2, Project Justice).
 enum { NL_BACK = 0x1E, NL_LEN = 0xD6, NL_DONE = 0x90, NL_BATCH = 8 };
+// Records one call may send. NL_BATCH above is only the width of the inner passes.
+// When a call stops here with cycles left, the JIT does the next vertex itself, so
+// keep it near what one FAST timeslice (1792 cycles, 20+ per vertex) can use.
+enum { NL_ROOM = 64 };
 #define NL_HASH 0xCB3F3DD123467E9Dull
 
 // Loop 0.8 (Virtua Fighter 3tb): the same strip walk, but the specular
@@ -30,7 +34,8 @@ enum { NL_NONE = 0, NL_HEAD = 1, NL_RTS = 2 };
 
 // PowerPC 750CL D-cache: 32-byte lines; dcbz allocates a line in Modified
 // state without a read-for-ownership miss, dcbt prefetches one line.
-#ifdef __GEKKO__
+// The libogc rules define GEKKO (-DGEKKO); the compiler itself defines no __GEKKO__.
+#if defined(GEKKO) || defined(__GEKKO__)
 #define NL_ZERO_LINE(p) __asm__ volatile("dcbz 0,%0" : : "r"(p) : "memory")
 #define NL_TOUCH(p)     __asm__ volatile("dcbt 0,%0" : : "r"(p))
 static inline f32 nl_sel(f32 a, f32 b, f32 c)

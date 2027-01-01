@@ -2848,6 +2848,8 @@ static void preset_apply_fields(const GamePreset* p)
     if (p->inf_vtx        >= 0) { g_inf_vtx_preset        = p->inf_vtx;        printf("  inf_vtx        -> %d\n", p->inf_vtx);        }
     if (p->far_clamp      >= 0) { g_far_clamp_preset      = p->far_clamp;      printf("  far_clamp      -> %d\n", p->far_clamp);      }
     if (p->sched          >= 0) { g_sched_preset          = p->sched;          printf("  sched          -> %d\n", p->sched);          }
+    if (p->sys_gate       >= 0) { g_sys_gate_preset       = p->sys_gate;       printf("  sys_gate       -> %d\n", p->sys_gate);       }
+    if (p->sys_gate_batch >= 0) { g_sys_gate_batch_preset = p->sys_gate_batch; printf("  sys_gate_batch -> %d\n", p->sys_gate_batch); }
     if (p->gdrom_071_status >= 0) { g_gdrom_071_status_preset = p->gdrom_071_status; printf("  gdrom_071_status -> %d\n", p->gdrom_071_status); }
     if (p->sq_vram_interleave >= 0) { g_sq_vram_interleave_preset = p->sq_vram_interleave; printf("  sq_vram_interleave -> %d\n", p->sq_vram_interleave); }
     if (p->tex_wrap_guard >= 0) { g_tex_wrap_guard_preset = p->tex_wrap_guard; printf("  tex_wrap_guard -> %d\n", p->tex_wrap_guard); }

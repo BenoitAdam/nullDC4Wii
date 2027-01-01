@@ -33,6 +33,11 @@ extern "C" int get_spg_fix_preset();   // SPG_FIX (wii/main.cpp), see libPvr_Upd
 // the same fflush and the same time base.
 extern "C" void ifb_probe_dump(double seconds);
 extern "C" void hotblocks_dump(double seconds);
+// NotDC-PS3 ports: native NAOMI vertex loops (wii_jit_nlloop.cpp / wii_jit_ndloop.cpp)
+// and JIT IDLE SKIP (wii_driver.cpp). Silent until the rule has actually run.
+extern "C" void nl_loop_dump(double seconds);
+extern "C" void nd_loop_dump(double seconds);
+extern "C" void idle_skip_dump(double seconds);
 // GD-ROM read census (plugs/ImgReader/ImgReader.cpp). Silent unless the
 // DISC CENSUS preset is on AND the guest actually touched the disc.
 extern "C" void disc_census_dump(double seconds);
@@ -71,6 +76,7 @@ extern "C" void ExitCombo_HostPoll();
 // when the game is healthy, i.e. no extra WPAD_ScanPads() cost in the common
 // case beyond what a game already pays.
 #define EXIT_HOST_POLL_LINES 512
+static u32 s_exit_poll_lines = 0;   // lines since the last poll; SYS GATE plans on it too
 
 u32 spg_InVblank = 0;
 s32 spg_ScanlineSh4CycleCounter = 0;
@@ -193,8 +199,12 @@ void spg_SchedListEndIrq(u32 list)
         return;
     }
 
+    // SYS GATE: the countdown starts at the next slice end, as with the update
+    // every slice, and the plan must see it.
+    sys_sync();
     s_list_irq_cycles[list] = LIST_END_IRQ_DELAY;
     s_list_irq_active |= 1u << list;
+    sys_kick();
 }
 
 // ── Frame pacer: one schedule for BOTH speed-control arms ───────────────────
@@ -240,101 +250,153 @@ void spg_SchedListEndIrq(u32 list)
 
 
 // ---- SYS GATE helpers (ported from NotDC-PS3 plan 5.36/5.42) ----
-// Conservative: model render-end pending countdown + next scanline boundary.
-static INLINE s32 spg_slices_to_count(s32 remaining_cycles, s32 ts, s32 max)
+// These step the line counter with the SAME test as libPvr_UpdatePvr below
+// (counter < spg_LineSh4Cycles, not < 0). Keep the two in step: any work added to
+// the per-line part of libPvr_UpdatePvr needs its line listed here.
+
+// Lines with an effect beyond SPG_STATUS: interrupts, the vblank edges, vbstart.
+static INLINE bool spg_event_line(u32 line, bool spg_fix)
 {
-	if (remaining_cycles <= 0 || max <= 1) return max;
-	const s32 n = (remaining_cycles + ts - 1) / ts;
-	return (n < max) ? (n < 1 ? 1 : n) : max;
+	if (spg_fix && SPG_HBLANK_INT.hblank_int_mode == 0 && line == SPG_HBLANK_INT.line_comp_val)
+		return true;
+	return line == SPG_VBLANK_INT.vblank_in_interrupt_line_number ||
+	       line == SPG_VBLANK_INT.vblank_out_interrupt_line_number ||
+	       line == SPG_VBLANK.vbstart || line == SPG_VBLANK.vbend;
 }
 
+// Every line is an event: HBlank mode 2 interrupts on each.
+static INLINE bool spg_every_line(bool spg_fix)
+{
+	return spg_fix && SPG_HBLANK_INT.hblank_int_mode == 2;
+}
+
+// Lines up to the one that runs the host input poll. Only that line is an event; the
+// lines before it just count, and spg_slices_run adds them. (NotDC makes every line
+// an event here; with exit_fix=3, our cfg default, that doubled the gate's runs.)
+static INLINE bool spg_host_poll_on()
+{
+	return EXIT_HOST_POLL() || InGameMenu_NeedsHostPoll();
+}
+
+static INLINE u32 spg_lines_to_poll()
+{
+	if (!spg_host_poll_on())
+		return 0xFFFFFFFFu;
+	return s_exit_poll_lines < EXIT_HOST_POLL_LINES ? EXIT_HOST_POLL_LINES - s_exit_poll_lines : 1;
+}
+
+static INLINE s32 spg_slices_to_count(s32 cycles, s32 ts, s32 max)
+{
+	if (cycles <= 0)
+		return max;
+	const s32 n = (cycles + ts - 1) / ts;
+	return n < max ? n : max;
+}
+
+// Slice ends up to the next one where libPvr_UpdatePvr does more than move SPG_STATUS, at most max.
 s32 spg_slices_to_event(s32 ts, s32 max)
 {
 	max = spg_slices_to_count(render_end_pending_cycles, ts, max);
 	max = spg_slices_to_count(render_isp_pending_cycles, ts, max);
 	max = spg_slices_to_count(render_tsp_pending_cycles, ts, max);
 	max = spg_slices_to_count(render_vd_pending_cycles,  ts, max);
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < 5; i++)
 		if (s_list_irq_active & (1u << i))
-			max = spg_slices_to_count(s_list_irq_cycles[i], ts, max);
+			max = s_list_irq_cycles[i] <= 0 ? 1 : spg_slices_to_count(s_list_irq_cycles[i], ts, max);
+
+	const bool spg_fix = get_spg_fix_preset() != 0;
+	const bool every = spg_every_line(spg_fix);
+	const u32 poll = spg_lines_to_poll();
+	s32 c = spg_ScanlineSh4CycleCounter;
+	u32 line = spg_CurrentScanline, lines = 0;
+	for (s32 n = 1; n < max; n++)
+	{
+		c -= ts;
+		if (c < spg_LineSh4Cycles)
+		{
+			line = (line + 1) % spg_ScanlineCount;
+			c += spg_LineSh4Cycles;
+			if (every || ++lines >= poll || spg_event_line(line, spg_fix))
+				return n;
+		}
 	}
-	s32 to_line = spg_LineSh4Cycles - spg_ScanlineSh4CycleCounter;
-	if (to_line <= 0) to_line = spg_LineSh4Cycles;
-	const s32 n = (to_line + ts - 1) / ts;
-	if (n < max) max = n < 1 ? 1 : n;
 	return max;
 }
 
-static s32 s_quiet_ctr, s_quiet_line, s_quiet_lines;
+// The line state n event-free slices leave, from spg_slices_quiet for spg_slices_run.
+static s32 s_quiet_ctr;
+static u32 s_quiet_line, s_quiet_lines, s_quiet_wraps;	// wraps: passes of line 0 (SPG_FIX field bit)
+
+static INLINE bool spg_count_quiet(s32 cycles, s32 run)
+{
+	return cycles <= 0 || cycles > run;
+}
+
+// True when the next n slices end no countdown and reach no event line. Changes nothing the update reads.
 bool spg_slices_quiet(s32 ts, s32 n)
 {
 	const s32 run = ts * n;
-	if (render_end_pending_cycles > 0 && render_end_pending_cycles <= run)
+	if (s_list_irq_active || !spg_count_quiet(render_end_pending_cycles, run) ||
+	    !spg_count_quiet(render_isp_pending_cycles, run) ||
+	    !spg_count_quiet(render_tsp_pending_cycles, run) ||
+	    !spg_count_quiet(render_vd_pending_cycles, run))
 		return false;
-	if (render_isp_pending_cycles > 0 && render_isp_pending_cycles <= run)
-		return false;
-	if (render_tsp_pending_cycles > 0 && render_tsp_pending_cycles <= run)
-		return false;
-	if (render_vd_pending_cycles  > 0 && render_vd_pending_cycles  <= run)
-		return false;
-	if (s_list_irq_active)
-	{
-		for (int i = 0; i < 5; i++)
-			if ((s_list_irq_active & (1u << i)) && s_list_irq_cycles[i] <= run)
-				return false;
-	}
-	// quiet only when no vblank/event line is crossed
+
 	s32 c = spg_ScanlineSh4CycleCounter;
-	u32 line = spg_CurrentScanline;
-	s32 lines = 0;
-	for (s32 i = 0; i < n; i++)
+	u32 line = spg_CurrentScanline, lines = 0, wraps = 0;
+	if (c - run >= spg_LineSh4Cycles)
+		c -= run;	// no line ends in the run
+	else
 	{
-		c -= ts;
-		if (c < 0)
+		const bool spg_fix = get_spg_fix_preset() != 0;
+		const bool every = spg_every_line(spg_fix);
+		const u32 poll = spg_lines_to_poll();
+		for (s32 i = 0; i < n; i++)
 		{
-			u32 next = (line + 1) % spg_ScanlineCount;
-			if (SPG_VBLANK_INT.vblank_in_interrupt_line_number == next ||
-			    SPG_VBLANK_INT.vblank_out_interrupt_line_number == next ||
-			    SPG_VBLANK.vbstart == next || SPG_VBLANK.vbend == next ||
-			    (SPG_CONTROL.interlace && ((u32)(SPG_LOAD.vcount >> 1) == next)))
-				return false;
-			line = next;
-			lines++;
-			c += spg_LineSh4Cycles;
+			c -= ts;
+			if (c < spg_LineSh4Cycles)
+			{
+				line = (line + 1) % spg_ScanlineCount;
+				c += spg_LineSh4Cycles;
+				if (every || ++lines >= poll || spg_event_line(line, spg_fix))
+					return false;
+				wraps += line == 0;
+			}
 		}
 	}
 	s_quiet_ctr = c;
-	s_quiet_line = (s32)line;
+	s_quiet_line = line;
 	s_quiet_lines = lines;
+	s_quiet_wraps = wraps;
 	return true;
 }
 
+// Those n slices as one step, right after a true spg_slices_quiet(ts, n).
 void spg_slices_run(s32 ts, s32 n)
 {
 	const s32 run = ts * n;
 	spg_ScanlineSh4CycleCounter = s_quiet_ctr;
 	if (s_quiet_lines)
 	{
-		spg_CurrentScanline = (u32)s_quiet_line;
+		spg_CurrentScanline = s_quiet_line;
+		if (spg_host_poll_on())
+			s_exit_poll_lines += s_quiet_lines;
+		// The field bit flips once per frame at line 0 (SPG_FIX) or on every line
+		// (legacy), as in libPvr_UpdatePvr.
+		const bool spg_fix = get_spg_fix_preset() != 0;
+		const u32 flips = spg_fix ? s_quiet_wraps : s_quiet_lines;
 		SPG_STATUS_type st;
 		st.full = SPG_STATUS.full;
-		st.scanline = spg_CurrentScanline;
-		if (!SPG_CONTROL.interlace)
-			st.fieldnum = 0;
-		else
-			st.fieldnum = (st.fieldnum ^ (s_quiet_lines & 1)) & 1;
+		if (!spg_fix || s_quiet_wraps)
+			st.fieldnum = SPG_CONTROL.interlace ? ((st.fieldnum ^ flips) & 1) : 0;
+		st.vsync    = spg_InVblank;
+		st.scanline = s_quiet_line;
 		SPG_STATUS.full = st.full;
 	}
 	if (render_end_pending_cycles > 0) render_end_pending_cycles -= run;
 	if (render_isp_pending_cycles > 0) render_isp_pending_cycles -= run;
 	if (render_tsp_pending_cycles > 0) render_tsp_pending_cycles -= run;
 	if (render_vd_pending_cycles  > 0) render_vd_pending_cycles  -= run;
-	if (s_list_irq_active)
-	{
-		for (int i = 0; i < 5; i++)
-			if (s_list_irq_active & (1u << i))
-				s_list_irq_cycles[i] -= run;
-	}
 }
 
 static void spg_PaceFrame()
@@ -411,7 +473,6 @@ void FASTCALL libPvr_UpdatePvr(u32 cycles)
         // has stopped polling Maple.
         if (EXIT_HOST_POLL() || InGameMenu_NeedsHostPoll())
         {
-            static u32 s_exit_poll_lines = 0;
             if (++s_exit_poll_lines >= EXIT_HOST_POLL_LINES)
             {
                 s_exit_poll_lines = 0;
@@ -586,6 +647,10 @@ void FASTCALL libPvr_UpdatePvr(u32 cycles)
 
                 ifb_probe_dump(tdiff);   // no-op unless the IFB PROBE preset is on
                 hotblocks_dump(tdiff);   // no-op unless the JIT HOTBLOCKS preset is on
+                sys_gate_stats(tdiff);   // no-op unless the SYS GATE preset is on
+                nl_loop_dump(tdiff);     // no-op until a native NAOMI loop is found
+                nd_loop_dump(tdiff);     // same, diffuse loop
+                idle_skip_dump(tdiff);   // no-op unless IDLE SKIP checked a loop
                 ccall_census_dump(tdiff, spd_vbs); // no-op unless JIT CCALLS is on
                 strip_dedup_dump(tdiff);           // same, for the STRIP DEDUP census
                 arm_jit_census_dump(tdiff);        // same, and only while the ARM7 JIT runs
@@ -693,4 +758,5 @@ void spg_Reset(bool Manual)
     spg_PaceFrameSec = 0.0;
 
     CalculateSync();
+    sys_kick();     // SYS GATE: plan again from the reset state
 }

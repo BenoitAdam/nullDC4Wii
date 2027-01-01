@@ -1281,6 +1281,27 @@ void DoStatic(u32 pc)
 static IdleEnt s_idle_ent[IDLE_SKIP_MAX] __attribute__((aligned(16)));
 static u32 s_idle_n;
 
+// [idle] line of the 1 s stats block (SPG.cpp): turns checked and timeslices ended,
+// plus the loop that ended the most. Silent while no idle loop runs.
+extern "C" void idle_skip_dump(double seconds)
+{
+	if (seconds <= 0.0)
+		return;
+	u32 checks = 0, skips = 0, top = 0;
+	for (u32 i = 0; i < s_idle_n; i++)
+	{
+		checks += s_idle_ent[i].checks;
+		skips  += s_idle_ent[i].skips;
+		if (s_idle_ent[i].skips > s_idle_ent[top].skips)
+			top = i;
+	}
+	if (checks)
+		printf("[idle] loops=%u checks=%.0f/s skips=%.0f/s | top %08X %.0f/s\n", s_idle_n, checks / seconds,
+		       skips / seconds, s_idle_ent[top].pc, s_idle_ent[top].skips / seconds);
+	for (u32 i = 0; i < s_idle_n; i++)
+		s_idle_ent[i].checks = s_idle_ent[i].skips = 0;
+}
+
 // On an idle loop's backward link. Cycles are >= 0 here (the block's own poll
 // passed), rarg1-rarg3 and CR0 are free once the exit is chosen.
 static void idle_check_before_link(const DecodedBlock* block)
@@ -3178,7 +3199,7 @@ static void emit_nl_loop(const DecodedBlock* block,u32 done)
 	none->MarkLabel();
 }
 
-// Native NAOMI diffuse loop (wii_jit_nlloop.cpp): as emit_nl_loop, but the
+// Native NAOMI diffuse loop (wii_jit_ndloop.cpp): as emit_nl_loop, but the
 // native loop may also stop at the other head of the loop, through next_pc.
 extern "C" u32 nd_loop_match(u32 pc, u32* done);
 extern "C" u32 nd_loop_call(u32 cycles, u32 pc, u32 head);

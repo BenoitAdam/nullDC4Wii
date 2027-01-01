@@ -273,6 +273,7 @@ void tmu_Reset(bool Manual)
 	UpdateTMUCounts(0);
 	UpdateTMUCounts(1);
 	UpdateTMUCounts(2);
+	sys_kick();	// SYS GATE: the timers changed, plan again
 }
 
 void tmu_Term()
@@ -353,6 +354,17 @@ bool tmu_slices_quiet_run(s32 slice, s32 n)
 
 void tmu_gate_install()
 {
-	// Wii TMU doesn't use per-channel TCNT/TSTR read/write hooks like PS3's fine-TCNT path;
-	// TCR handlers already call sys_sync/sys_kick. Nothing else to install.
+	// RegSRead returns the raw data word while REG_READ_DATA is set and never
+	// calls readFunction. With the gate on that word is up to a full plan old, so
+	// drop the flag and let TCNT reads go through TMU_TCNTn_read (sys_sync first).
+	// Gate off: the word is always current, keep the direct read.
+	static const u32 cnt_addr[3] = { TMU_TCNT0_addr, TMU_TCNT1_addr, TMU_TCNT2_addr };
+	for (u32 i = 0; i < 3; i++)
+	{
+		auto& e = TMU[(cnt_addr[i] & 0xFF) >> 2];
+		if (g_sys_gate_on)
+			e.flags &= ~(u32)REG_READ_DATA;
+		else
+			e.flags |= REG_READ_DATA;
+	}
 }

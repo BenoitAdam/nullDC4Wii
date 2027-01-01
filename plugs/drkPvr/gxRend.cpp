@@ -1542,6 +1542,7 @@ extern "C" int yuv_conv_lookup(u32 addr, u32 *out_w, u32 *out_h);
 // CACHE_NORMAL_PLUS: VRAM page write stamps, kept by dc/ (see the macro block
 // at the top of this file).
 #include "dc/pvr/vram_track.h"
+#include "dc/sh4/sys_gate.h" // SYS GATE sync/kick around the render-done countdowns
 
 using namespace TASplitter;
 
@@ -14637,6 +14638,9 @@ static void StartRender_inner()
   tet_census_pass(); // [TET] Sega Tetris slowdown probe; same rule, runs before any return
   toyr_census_pass(); // [TOYR] Toy Racer flicker census; same rule, runs before any return
 
+  // SYS GATE: run the skipped slices first, so the countdowns below start at the
+  // next slice end as they do with the update every slice.
+  sys_sync();
   const int rd_mode = get_render_delay_preset();
   if (rd_mode == 1)
   {
@@ -14679,6 +14683,7 @@ static void StartRender_inner()
     if (render_end_pending_cycles < 50000)
       render_end_pending_cycles = 50000;
   }
+  sys_kick(); // SYS GATE: plan again with the new countdowns
   s_rd_list_init = false;
 
   // NOTE on frame-skip: the ShouldSkipFrame() checks below must come AFTER

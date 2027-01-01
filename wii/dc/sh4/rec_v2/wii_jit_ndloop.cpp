@@ -15,11 +15,12 @@
 extern "C" int get_jit_nl_diffuse_preset();
 extern "C" u32* wii_ta_run_begin(u32 dest, u32* room);
 extern "C" void wii_ta_run_end(u32 n);
+extern "C" u32 wii_ta_run_why;
 
 static struct
 {
 	u32 pc;                    // the function found last
-	u32 calls, verts, none, notta;
+	u32 calls, verts, none, notta, why[3];
 } s_nd;
 
 static u16 nd_code(u32 a) { return ReadMem16(a); }
@@ -65,7 +66,10 @@ extern "C" u32 nd_loop_call(u32 cycles, u32 pc, u32 head)
 			rv = nd_run(s, mem_b.data, out, room, (s32)cycles, (u32*)sq_both, head);
 		}
 		else
+		{
 			s_nd.notta++;
+			s_nd.why[wii_ta_run_why]++;
+		}
 	}
 	if (!rv.v)
 	{
@@ -81,4 +85,19 @@ extern "C" u32 nd_loop_call(u32 cycles, u32 pc, u32 head)
 		return rv.cycles << 2 | 2;
 	next_pc = pc - nd_ofs(head) + nd_ofs(rv.at);
 	return rv.cycles << 2 | (rv.at == head ? 3 : 1);
+}
+
+// [ndloop] line of the 1 s stats block (SPG.cpp). "to JIT": calls that ran nothing;
+// "not TA": those among them where the TA was not in the plain 32-byte vertex state.
+extern "C" void nd_loop_dump(double seconds)
+{
+	if (!s_nd.pc || seconds <= 0.0)
+		return;
+	if (s_nd.calls | s_nd.none | s_nd.notta)
+		printf("[ndloop] %08X vertices=%.0f/s calls=%.0f/s (%.1f each) | to JIT=%.0f/s not TA=%.0f/s (addr %.0f qacr %.0f state %.0f)\n", s_nd.pc,
+		       s_nd.verts / seconds, s_nd.calls / seconds, s_nd.calls ? (double)s_nd.verts / s_nd.calls : 0.0,
+		       (s_nd.none) / seconds, s_nd.notta / seconds,
+		       s_nd.why[0] / seconds, s_nd.why[1] / seconds, s_nd.why[2] / seconds);
+	s_nd.calls = s_nd.verts = s_nd.none = s_nd.notta = 0;
+	s_nd.why[0] = s_nd.why[1] = s_nd.why[2] = 0;
 }

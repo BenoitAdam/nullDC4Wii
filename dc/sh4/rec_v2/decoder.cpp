@@ -1608,7 +1608,13 @@ _end:
 	// work; a backward branch over a pure turn may end the timeslice when the
 	// register hash repeats with no work mark.
 	block.has_store=idle_block_stores(block);
-	block.idle_loop=block.BranchBlock<=block.start && idle_turn_is_pure(block);
+	// Only the small read-and-branch blocks the x30 idle rule takes (same test as
+	// "cycle tricks" below), as on the PS3. Any other pure backward block is mostly
+	// the tail of a real work loop: it would pay the register hash on every turn and
+	// could lose its timeslice.
+	if (state.info.has_readm && !state.info.has_writem && !state.info.has_fpu && block.opcodes<6 &&
+	    (block.BlockType==BET_Cond_0 || block.BlockType==BET_Cond_1))
+		block.idle_loop=block.BranchBlock<=block.start && idle_turn_is_pure(block);
 	if (get_idle_skip_preset() && block.idle_loop)
 	{
 		static u32 s_idle_skip_log = 0;

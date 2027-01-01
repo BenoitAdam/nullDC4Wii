@@ -240,6 +240,10 @@ void Sh4_int_Reset(bool /*Manual*/)
 	// register, and nothing ticks it.
 	sh4_sched_reset();
 
+	// SYS GATE: drop skipped slices of the old state; the next slice end plans again.
+	Sh4cntx.sys_elapsed = 0;
+	Sh4cntx.sys_due = 0;
+
 	printf("Sh4 Reset\n");
 }
 
@@ -447,7 +451,8 @@ int FASTCALL UpdateSystem_handle_event()
 
 // ---- SYS GATE + BATCH (ported from NotDC-PS3 plan 5.36/5.42) ----
 // The JIT counts slice ends in Sh4cntx.sys_elapsed and calls UpdateSystem_gate()
-// once the count reaches Sh4cntx.sys_due. Off by default (menu/cfg preset).
+// once the count reaches Sh4cntx.sys_due. Presets sys_gate / sys_gate_batch;
+// both flags stay false until ngen_mainloop() calls sys_gate_install().
 bool g_sys_gate_on = false;
 bool g_sys_batch_on = false;
 

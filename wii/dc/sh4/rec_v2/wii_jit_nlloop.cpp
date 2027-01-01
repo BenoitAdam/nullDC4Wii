@@ -30,22 +30,36 @@ extern "C" int get_jit_nl_loop08_preset();
 extern "C" int ta_native_vtx32_ready(void);
 
 // ---------------------------------------------------------------------------
-// TA batch output. The native loops emit up to NL_BATCH 32-byte records into
+// TA batch output. The native loops emit up to NL_ROOM 32-byte records into
 // this scratch buffer; wii_ta_run_end() sends them through the same TaCmd state
 // machine as a normal TA DMA, preserving TA_PROFILE and [RAW] scene dumps.
 // ---------------------------------------------------------------------------
-static ALIGN(32) u32 s_nl_batch[NL_BATCH * 8];
+static ALIGN(32) u32 s_nl_batch[NL_ROOM * 8];
+
+// Why wii_ta_run_begin last returned 0, for the "not TA" split of the stats lines:
+// 0 = dest is no store queue address of the TA FIFO (or the MMU is on), 1 = QACR sends
+// the store queues elsewhere (system RAM, say), 2 = the TA decoder is not in the plain
+// 32-byte vertex state.
+extern "C" { u32 wii_ta_run_why = 0; }
 
 // Shared with wii_jit_ndloop.cpp.
 extern "C" u32* wii_ta_run_begin(u32 dest, u32* room)
 {
-	if ((dest >> 26) != 0x38 || (dest & 31) || mmucr_at() ||
-	    CCN_QACR0.Area != 4 || CCN_QACR1.Area != 4)
-		return 0;
 	const u32 addr = dest & 0x01FFFFFFu;
-	if (addr >= 0x00800000u || !ta_native_vtx32_ready())
+	wii_ta_run_why = 0;
+	if ((dest >> 26) != 0x38 || (dest & 31) || mmucr_at())
 		return 0;
-	*room = NL_BATCH < (0x00800000u - addr) / 32 ? (u32)NL_BATCH : (0x00800000u - addr) / 32;
+	wii_ta_run_why = 1;
+	if (CCN_QACR0.Area != 4 || CCN_QACR1.Area != 4)
+		return 0;
+	wii_ta_run_why = 0;
+	if (addr >= 0x00800000u)
+		return 0;
+	wii_ta_run_why = 2;
+	if (!ta_native_vtx32_ready())
+		return 0;
+	const u32 left = (0x00800000u - addr) / 32;
+	*room = left < (u32)NL_ROOM ? left : (u32)NL_ROOM;
 	return s_nl_batch;
 }
 
@@ -66,7 +80,7 @@ static struct
 {
 	u32 pc, w0, w1;
 	u32 done;                           // NL_DONE (0.9) or NL08_DONE (0.8)
-	u32 calls, verts, none, notta;
+	u32 calls, verts, none, notta, why[3];
 } s_nl;
 
 // 0, or the offset of the loop's rts when the block at pc is the head of a
@@ -107,6 +121,7 @@ extern "C" u32 nl_loop_call(u32 cycles, u32 pc)
 	if (!out)
 	{
 		s_nl.notta++;
+		s_nl.why[wii_ta_run_why]++;
 		return NL_NONE;
 	}
 	NlState s = { &xf[0], &fr[0], &r[0], (u32*)&sr.T, &fpul };
@@ -122,4 +137,19 @@ extern "C" u32 nl_loop_call(u32 cycles, u32 pc)
 	s_nl.calls++;
 	s_nl.verts += n;
 	return rv;
+}
+
+// [nlloop] line of the 1 s stats block (SPG.cpp). "to JIT": calls that ran nothing;
+// "not TA": those among them where the TA was not in the plain 32-byte vertex state.
+extern "C" void nl_loop_dump(double seconds)
+{
+	if (!s_nl.pc || seconds <= 0.0)
+		return;
+	if (s_nl.calls | s_nl.none | s_nl.notta)
+		printf("[nlloop] %08X vertices=%.0f/s calls=%.0f/s (%.1f each) | to JIT=%.0f/s not TA=%.0f/s (addr %.0f qacr %.0f state %.0f)\n", s_nl.pc,
+		       s_nl.verts / seconds, s_nl.calls / seconds, s_nl.calls ? (double)s_nl.verts / s_nl.calls : 0.0,
+		       (s_nl.none + s_nl.notta) / seconds, s_nl.notta / seconds,
+		       s_nl.why[0] / seconds, s_nl.why[1] / seconds, s_nl.why[2] / seconds);
+	s_nl.calls = s_nl.verts = s_nl.none = s_nl.notta = 0;
+	s_nl.why[0] = s_nl.why[1] = s_nl.why[2] = 0;
 }

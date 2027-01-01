@@ -178,10 +178,19 @@ u32 decoded_srimask;	//-1 kills all interrupts,including rebuild ones.
 //28:31 = 1 -> rebuild interrupt list		, retest interrupts
 //28:31 = * -> undefined
 
+// SYS GATE: an interrupt that can be taken now makes the next slice end run the
+// update, as the every-slice path does. Without this it waits for the planned event.
+static INLINE void intc_gate_check()
+{
+	if ((interrupt_vpend&interrupt_vmask)>decoded_srimask)
+		sys_kick();
+}
+
 //Rebuild sorted interrupt id table (priorities where updated)
 void RequestSIIDRebuild()
 {
 	interrupt_vpend|=2<<28;
+	intc_gate_check();
 }
 bool SRdecode()
 {
@@ -191,7 +200,10 @@ bool SRdecode()
 	if (sr.BL)
 		decoded_srimask=0x0FFFFFFF;
 
-	return (interrupt_vpend&interrupt_vmask)>decoded_srimask;
+	const bool pend=(interrupt_vpend&interrupt_vmask)>decoded_srimask;
+	if (pend)
+		sys_kick();
+	return pend;
 }
 
 void fastcall VirtualInterrupt(u32 id)
@@ -312,6 +324,7 @@ void SetInterruptPend(InterruptID intr)
 {
 	u32 piid= (u32)intr & (u32)InterruptPIIDMask;
 	interrupt_vpend|=InterruptBit[piid];
+	intc_gate_check();
 }
 void ResetInterruptPend(InterruptID intr)
 {
@@ -323,6 +336,7 @@ void SetInterruptMask(InterruptID intr)
 {
 	u32 piid= (u32)intr & (u32)InterruptPIIDMask;
 	interrupt_vmask|=InterruptBit[piid];
+	intc_gate_check();
 }
 void ResetInterruptMask(InterruptID intr)
 {

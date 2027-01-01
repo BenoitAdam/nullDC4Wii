@@ -2,7 +2,7 @@
 // SYS GATE + BATCH (ported from NotDC-PS3 plan 5.36/5.42).
 // The JIT counts timeslice ends and runs the peripheral update only when a due event is reached.
 // Read/write hooks keep skipped slices invisible to guest register reads/writes.
-// Off by default (runtime presets); install enables it for the JIT main loop.
+// Presets sys_gate / sys_gate_batch; sys_gate_install() enables it for the JIT main loop.
 #include "types.h"
 
 struct Sh4Context;
