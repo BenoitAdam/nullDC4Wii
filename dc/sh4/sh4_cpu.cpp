@@ -157,6 +157,43 @@ INLINE void FASTCALL do_sqw(u32 Dest)
 void FASTCALL do_sqw_mmu(u32 dst)   { do_sqw<true>(dst); }
 void FASTCALL do_sqw_nommu(u32 dst) { do_sqw<false>(dst); }
 
+// RAM_SQ_DIRECT preset (ported from NotDC-PS3 plan 5.44): the JIT's PREF target
+// with the MMU off. A flush to main RAM (QACR area 3) is a 32-byte copy into the
+// RAM image, which is all WriteMemBlock_nommu_ptr() does there after its checks
+// and table lookup. Every other target takes do_sqw as before.
+// wii_driver.cpp picks this function when it compiles the PREF.
+void FASTCALL do_sqw_nommu_ram(u32 Dest)
+{
+	const u32 area = ((Dest & 0x20) == 0) ? CCN_QACR0.Area : CCN_QACR1.Area;
+	if (area != 3)
+	{
+		do_sqw<false>(Dest);
+		return;
+	}
+
+	CCALL(CC_SQW);
+	const u8* src = &sq_both[Dest & 0x20];
+	u8* dst = mem_b.data + (Dest & RAM_MASK & ~31u);
+#if defined(GEKKO)
+	// The target is one whole D-cache line (mem_b is 64 KB-aligned): dcbz claims
+	// it without reading the old bytes from MEM2. lfd/stfd move the bits as they
+	// are. sq_both is a separate buffer, so dcbz cannot clear the source.
+	__asm__ volatile(
+		"dcbz  0,%0\n\t"
+		"lfd   0,0(%1)\n\t"
+		"lfd   11,8(%1)\n\t"
+		"lfd   12,16(%1)\n\t"
+		"lfd   13,24(%1)\n\t"
+		"stfd  0,0(%0)\n\t"
+		"stfd  11,8(%0)\n\t"
+		"stfd  12,16(%0)\n\t"
+		"stfd  13,24(%0)\n\t"
+		: : "b"(dst), "b"(src) : "fr0", "fr11", "fr12", "fr13", "memory");
+#else
+	memcpy(dst, src, 32);
+#endif
+}
+
 // pref @<REG_N> - Prefetch / Store Queue flush
 sh4op(i0000_nnnn_1000_0011)
 {

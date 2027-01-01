@@ -903,6 +903,24 @@ Can read GDROM exactly like a real Dreamcast at 1x speed. Unused for now.
 | **OFF (x30, legacy, default)** | Idle-loop rule x30 | Standard |
 | **ON (x3 backward)** | Idle-loop rule x3 (`bf` / backward `bt`) | About x1.5 SH4 host time. Per game only |
 
+#### IDLE SKIP
+
+| Mode | Settings | Rendering |
+|------|----------| ------------------------- |
+| **OFF (legacy)** | Small wait loops run until their timeslice ends | Standard |
+| **ON (hash check, default)** | A small loop that writes no memory and changes no SH4 register ends its timeslice after 1 turn | PS3: +3.0% in Crazy Taxi. Not measured on Wii |
+
+Works on any game, unlike KAMUI / HOOK / SHINOBI, which each look for one known loop. cfg key: `idle_skip`. From NotDC-PS3.
+
+#### CRI IDLE
+
+| Mode | Settings | Rendering |
+|------|----------| ------------------------- |
+| **OFF (legacy)** | The idle thread of CRI's sound/video library spins even when it has nothing to do | Standard |
+| **ON (debt til IRQ, default)** | A turn that did no work skips 16 timeslices, until the next interrupt (exact code match) | Code Veronica, Skies of Arcadia, Sonic Adventure 2, Jet Set Radio, Quake 3, Napple Tale. Not measured on Wii |
+
+The log prints `[criidle] CRI idle thread at ...` when a game has this thread. Without that line, the option does nothing. cfg key: `cri_idle`. From NotDC-PS3.
+
 #### MMIO PAIR FIX
 
 | Mode | Settings | Rendering |
@@ -935,6 +953,24 @@ Required for ANISO (Page 1) to have any effect.
 |------|----------| ------------------------- |
 | **OFF (cascade, default)** | Legacy Medium/Slow/VerySlow timeslice cascade | Standard |
 | **ON (deadline)** | Unified cycle-deadline scheduler: GD-ROM read-done, ch2/PVR/AICA-DMA completion, render-done and TA list-end fire through one deadline queue in true hardware order | Experimental, related to loading CDI/GDI file |
+
+#### SYS GATE
+
+| Mode | Settings | Rendering |
+|------|----------| ------------------------- |
+| **OFF (every slice)** | Timers, video and sound DMA are updated at every timeslice | Standard |
+| **ON (gate slices, default)** | The update only runs when one of them has an event due | PS3: updates cut from 112K/s to 28K/s, Crazy Taxi at full speed 86.3% -> 94.5% of the time. Not measured on Wii |
+
+Does nothing useful while SCHED is ON. cfg key: `sys_gate`. From NotDC-PS3.
+
+#### SYS GATE BATCH
+
+| Mode | Settings | Rendering |
+|------|----------| ------------------------- |
+| **OFF (step)** | The skipped timeslices are caught up one by one | Standard |
+| **ON (batch, default)** | They are caught up in a single step when none of them holds an event | Not measured alone |
+
+Needs SYS GATE. cfg key: `sys_gate_batch`. From NotDC-PS3.
 
 #### EXIT FIX
 
@@ -1084,6 +1120,19 @@ Crash observed in Re-Volt when launching a race. Only game that does that for no
 
 An opcode not on the allow-list keeps the full spill either way - slow, never wrong. Best candidates: games doing lots of integer division. Pair with JIT IFB PROBE to see if a game issues enough to matter.
 
+#### JIT NL 0.9 / JIT NL 0.8 / JIT NL DIFF
+
+| Mode | Settings | Rendering |
+|------|----------| ------------------------- |
+| **OFF (legacy)** | The NAOMI library's vertex loops are compiled like any other SH4 code | Standard |
+| **ON (native, default)** | The loop is recognised by its code and replaced by a native PowerPC version | PS3: DOA2 90% -> 100% speed, Shenmue II 89.8% -> 94.0%. Not measured on Wii |
+
+Three separate options, one per loop. From NotDC-PS3.
+
+- **JIT NL 0.9** (`jit_nl_loop`): DOA2, Crazy Taxi 1/2, Power Stone 2, Shenmue II, Daytona USA 2001, Fighting Vipers 2, Project Justice
+- **JIT NL 0.8** (`jit_nl_loop08`): Virtua Fighter 3tb
+- **JIT NL DIFF** (`jit_nl_diffuse`): Shenmue II, Power Stone 2, Crazy Taxi and others
+
 #### JIT NEW OPS
 
 | Mode | Settings | Rendering |
@@ -1139,12 +1188,31 @@ Expect little effect for most games - the SH4 has a real FPU, so MAC is rarer he
 | **OFF (legacy)** | A conditional block exit rebuilds T via `mfcr`/`rlwinm`/`stw`/`cmpi` | Standard |
 | **ON (default)** | Branches directly on the PPC CR0 bit the compare already set (sr_T is still written, since a later block may read it) | Wii-measured +2.8% on BIOS boot phase; null in Castlevania gameplay. Only fires when the flag producer is the block's LAST op |
 
+#### JIT CYCLE CHECK
+
+| Mode | Settings | Rendering |
+|------|----------| ------------------------- |
+| **ALL (legacy)** | Every compiled block checks whether its timeslice is over | Standard |
+| **ALL (cold exit)** | Same checks and same timing, but the exit code is moved out of the hot code | Smaller hot code |
+| **LOOPS ONLY (default)** | Only blocks that can close a loop check. A timeslice can end a few blocks late | PS3: +1.9%. Not measured on Wii |
+
+cfg key: `jit_cycle_check=off`, `cold` or `loops`. From NotDC-PS3.
+
 #### BLOCKCOPY
 
 | Mode | Settings | Rendering |
 |------|----------| ------------------------- |
 | **OFF (legacy)** | Store-queue flushes and PVR/ch2 DMA transfers run the memory dispatcher once per 32-bit word | Standard |
 | **ON (default)** | Bulk copy instead | **Wii-CONFIRMED +2%**. Crazy Taxi measured 1,104,636 system-RAM writes/s, 95.6% from plain C code rather than JIT code. MMIO, mirror wraps and region crossings still take the per-word path |
+
+#### RAM SQ DIRECT
+
+| Mode | Settings | Rendering |
+|------|----------| ------------------------- |
+| **OFF (legacy)** | A store-queue write to main RAM goes through the general block copy code | Standard |
+| **ON (line copy, default)** | It is one direct 32-byte copy | Not measured alone, on PS3 or Wii. Writes to the graphics chip are unchanged |
+
+cfg key: `ram_sq_direct`. From NotDC-PS3.
 
 #### JIT FSQRT
 
@@ -1451,6 +1519,24 @@ Best thing to do :
 
 Report to me if you seen any regressions
 
+
+### Regression after the NotDC-PS3 presets
+
+These speed presets come from NotDC-PS3, the PS3 port. They are ON by default but have had little testing on the Wii. If a game got worse, change **one option at a time**, set it before launching the game, and start with the one on the left :
+
+| Symptom | Try first | Then |
+|---------|-----------|------|
+| Freeze, wrong game speed or timing bug | JIT CYCLE CHECK on ALL (COLD EXIT), then ALL (LEGACY) | SYS GATE BATCH off, then SYS GATE off |
+| Sound or video stutter in a game with CRI sound (Code Veronica, Sonic Adventure 2, Skies of Arcadia...) | CRI IDLE off | SYS GATE off |
+| Lower FPS than before | IDLE SKIP off | CRI IDLE off |
+| Corrupted data, broken graphics or crash while loading | RAM SQ DIRECT off | BLOCK COPY off |
+| Missing or broken 3D models in a game listed under JIT NL | The matching JIT NL option off | |
+
+If only one game has the problem, put the change in that game's section of `game_presets.cfg` (for example `jit_cycle_check=cold`) and leave it on for the others.
+
+When you report a regression, say which option fixed it and attach `/ndclog.txt`.
+
+Tested so far with CRI IDLE, JIT CYCLE CHECK and RAM SQ DIRECT : no problem seen in Castlevania.
 
 ### Some examples of common problems : 
 

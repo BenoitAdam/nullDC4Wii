@@ -31,6 +31,7 @@
 #include "ccn.h"
 #include "sh4_sched.h"   // SCHED preset: unified cycle-deadline event scheduler
 #include "sys_gate.h"
+#include "dc/sh4/rec_v2/idle_cri.h"   // CRI_IDLE preset: turn timing
 
 // SCHED preset accessor (wii/main.cpp). When on, migrated completion/IRQ events
 // fire through sh4_sched (deadline-ordered) instead of at their own cascade tier.
@@ -444,9 +445,43 @@ int FASTCALL UpdateSystem_no_event()
 	return UpdateINTC_pending();
 }
 
+// CRI_IDLE preset: the timing of the CRI idle thread's turns (rec_v2/idle_cri.h).
+static CriTurn s_cri;
+static u32 s_cri_turns, s_cri_skips, s_cri_low;
+
 int FASTCALL UpdateSystem_handle_event()
 {
+	// An interrupt drops the rest of a skip (wii_driver.cpp mainloop), and its
+	// own time is not the thread's: do not time the turn it cut.
+	s_cri.valid = 0;
 	return UpdateINTC();
+}
+
+// From the JIT at the head of the CRI idle thread's loop, with the cycles left
+// in the slice. Returns them less the slices an idle turn skips.
+// sys_elapsed is the slices SYS GATE has not run yet (0 with the gate off), so
+// "now" is right with the gate on or off. Touches no SH4 register.
+extern "C" s32 cri_idle_turn(s32 cycles)
+{
+	const u32 slice = (u32)s_timeslice;
+	const u32 now = (update_cnt + (u32)Sh4cntx.sys_elapsed) * slice - (u32)cycles;
+	const u32 skip = cri_turn(s_cri, now, slice);
+	s_cri_turns++;
+	if (!skip)
+		return cycles;
+	s_cri_skips++;
+	s_cri_low = s_cri.low;
+	return cycles - (s32)(skip * slice);
+}
+
+// [criidle] line of the 1 s stats block (SPG.cpp). Silent until the thread runs.
+extern "C" void cri_idle_dump(double seconds)
+{
+	if (!s_cri_turns || seconds <= 0.0)
+		return;
+	printf("[criidle] turns=%.0f/s skips=%.0f/s | idle turn %u cycles\n", s_cri_turns / seconds,
+	       s_cri_skips / seconds, s_cri_low);
+	s_cri_turns = s_cri_skips = 0;
 }
 
 // ---- SYS GATE + BATCH (ported from NotDC-PS3 plan 5.36/5.42) ----

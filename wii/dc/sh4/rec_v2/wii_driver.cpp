@@ -286,6 +286,44 @@ extern "C" int get_jit_link_guard_preset();
 extern "C" int get_sys_gate_preset();
 extern "C" int get_sys_gate_batch_preset();
 extern "C" int get_idle_skip_preset();
+extern "C" int get_cri_idle_preset();
+extern "C" s32 cri_idle_turn(s32 cycles);	// sh4_interpreter.cpp
+extern "C" int get_ram_sq_direct_preset();
+
+// JIT_CYCLE_CHECK preset (main.cpp; NotDC-PS3 plan 5.22): 0 = legacy poll, the
+// exit inline behind a taken bge; 1 = the exit out of line, behind a not-taken
+// blt; 2 = also no poll in blocks that cannot close a loop.
+extern "C" int get_jit_cycle_check_preset();
+static ppc_label* s_cycle_exit;			// this block's blt to its exit, patched after ngen_End
+static u32 s_cycle_poll, s_cycle_nopoll;	// blocks compiled with and without the poll
+
+// A block polls if its end can close a loop: a static target at or below its
+// start, or a dynamic or interrupt end. An end without the poll only reaches
+// higher addresses, so every loop still polls at least once per turn.
+static bool cycle_poll_needed(const DecodedBlock* b)
+{
+	switch (b->BlockType)
+	{
+	case BET_Cond_0:
+	case BET_Cond_1:
+		return b->BranchBlock <= b->start || b->NextBlock <= b->start;
+	case BET_StaticJump:
+	case BET_StaticCall:
+		return b->BranchBlock <= b->start;
+	default:
+		return true;
+	}
+}
+
+// [cyc] line of the 1 s stats block (SPG.cpp), when new blocks were compiled.
+extern "C" void cycle_check_dump()
+{
+	static u32 last = 0;
+	if (s_cycle_poll + s_cycle_nopoll == last)
+		return;
+	last = s_cycle_poll + s_cycle_nopoll;
+	printf("[cyc] mode=%d blocks: poll=%u nopoll=%u\n", get_jit_cycle_check_preset(), s_cycle_poll, s_cycle_nopoll);
+}
 extern "C" int get_sched_preset();
 
 // DIV32_FIX preset (main.cpp): the matched divide is 64/32 one's complement;
@@ -451,15 +489,34 @@ void ngen_Begin(DecodedBlock* block,bool force_checks)
 		}
 	}
 
-	ppc_addic(ppc_cycles,ppc_cycles,-block->cycles,1);
-	
-	ppc_label* jdst=ppc_CreateLabel();
-	ppc_bcx(BO_FALSE,BI_CR0_LT,0,0,0);
+	const int cycle_check=get_jit_cycle_check_preset();
+	s_cycle_exit=0;
+	if (cycle_check>=2 && !cycle_poll_needed(block))
+	{
+		// Bill only: a later block polls, and pays the overrun there.
+		ppc_addi(ppc_cycles,ppc_cycles,-block->cycles);
+		s_cycle_nopoll++;
+	}
+	else if (cycle_check>=1)
+	{
+		// ngen_Compile emits the exit after the block's tail.
+		ppc_addic(ppc_cycles,ppc_cycles,-block->cycles,1);
+		s_cycle_exit=ppc_CreateLabel();
+		ppc_bcx(BO_TRUE,BI_CR0_LT,0,0,0);	// blt -> exit
+		s_cycle_poll++;
+	}
+	else
+	{
+		ppc_addic(ppc_cycles,ppc_cycles,-block->cycles,1);
 
-	ppc_li(ppc_next_pc,block->start);
-	ppc_jump(loop_do_update_write);
+		ppc_label* jdst=ppc_CreateLabel();
+		ppc_bcx(BO_FALSE,BI_CR0_LT,0,0,0);
 
-	jdst->MarkLabel();
+		ppc_li(ppc_next_pc,block->start);
+		ppc_jump(loop_do_update_write);
+
+		jdst->MarkLabel();
+	}
 
 	// IDLE_KAMUI / wait-loop rules (decoder.cpp idle_hash): AFTER the cycle
 	// check above, so this block itself still runs (before it, the block's own
@@ -471,6 +528,16 @@ void ngen_Begin(DecodedBlock* block,bool force_checks)
 	// fewer host turns.
 	if (block->idle_hash)
 		ppc_li(ppc_cycles, (u32)((1 - (s32)block->idle_hash) * sh4_GetTimeslice()));
+
+	// CRI_IDLE: the head of the CRI idle thread's loop. An idle turn gets the same
+	// kind of debt (16 slices), a turn that worked keeps its cycles. Only volatile
+	// registers are lost in the call, and none is live at a block's entry.
+	if (block->cri_idle)
+	{
+		ppc_ori(ppc_rarg0,ppc_cycles,0);	// mr rarg0,cycles
+		ppc_call(&cri_idle_turn);
+		ppc_ori(ppc_cycles,ppc_rrv0,0);		// mr cycles,rrv0
+	}
 
 	// JIT IDLE SKIP: a block that may store marks the turn as work; the
 	// idle-loop backward check clears the mark and, if the register hash also
@@ -2313,6 +2380,7 @@ extern "C" void hotblocks_dump(double seconds)
 
 void FASTCALL do_sqw_mmu(u32 dst);
 void FASTCALL do_sqw_nommu(u32 dst);
+void FASTCALL do_sqw_nommu_ram(u32 dst);	// RAM_SQ_DIRECT preset
 
 // Native call targets for fsqrt/fsrra. Broadway has no hardware fsqrt and its
 // frsqrte estimate (~5-bit) is too imprecise (it distorted the BIOS swirl), so
@@ -4839,6 +4907,17 @@ DynarecCodeEntry* ngen_Compile(DecodedBlock* block,bool force_checks)
 				}
 				if (mmucr_at())
 					ppc_call(&do_sqw_mmu);			// do_sqw reloads rarg0=addr arg
+				else if (get_ram_sq_direct_preset())
+				{
+					static bool announced=false;
+					if (!announced)
+					{
+						announced=true;
+						printf("[ramsq] RAM_SQ_DIRECT active: store queue to main RAM is one 32-byte copy\n");
+						fflush(stdout);
+					}
+					ppc_call(&do_sqw_nommu_ram);
+				}
 				else
 					ppc_call(&do_sqw_nommu);
 				if (sqpc)
@@ -5028,6 +5107,18 @@ DynarecCodeEntry* ngen_Compile(DecodedBlock* block,bool force_checks)
 	// the two are reported separately.
 	u8 *const _hb_cold_start = (u8*)emit_GetCCPtr();
 
+	// JIT_CYCLE_CHECK 1 and 2: the block's cycle exit, first in the cold area so
+	// that its 16-bit blt always reaches it.
+	if (s_cycle_exit)
+	{
+		const snat disp=(u8*)emit_GetCCPtr()-(u8*)s_cycle_exit;
+		verify(disp>0 && disp<32768);
+		s_cycle_exit->MarkLabel();
+		s_cycle_exit=0;
+		ppc_li(ppc_next_pc,block->start);
+		ppc_jump(loop_do_update_write);
+	}
+
 	FlushCold();          // emit the out-of-line mem slow paths after the block tail
 	make_address_range_executable((u8*)rv, (u8*)emit_GetCCPtr()-(u8*)rv);
 
@@ -5191,6 +5282,8 @@ void ngen_mainloop()
 	WiiFastmem_Init();
 
 	printf("[LINK] static-link site check ARMED (jit_link_guard=%d)\n", get_jit_link_guard_preset());
+	printf("[cyc] cycle check mode %d | cri_idle=%d ram_sq_direct=%d\n", get_jit_cycle_check_preset(),
+	       get_cri_idle_preset(), get_ram_sq_direct_preset());
 	fflush(stdout);
 
 	if (loop_code==0)
@@ -5324,9 +5417,11 @@ void ngen_mainloop()
 				// a dispatched interrupt drops what is left of a wait-loop
 				// debt, so the task it made ready runs at once. r29 is still
 				// negative here (after the add above) only while such a debt
-				// is being paid -- no other path drives it below -max_cycles
-				// -- so this is a no-op without one, and is emitted always
-				// (the mainloop is emitted once; the decoder is the gate).
+				// (IDLE_SHINOBI, CRI_IDLE) is being paid, or after a run of
+				// unpolled blocks longer than a slice (JIT_CYCLE_CHECK 2),
+				// whose small overrun is then forgiven. Otherwise a no-op, so
+				// it is emitted always (the mainloop is emitted once; the
+				// decoder is the gate).
 				// The PS3 loads 0 here; on this layout the slice is already
 				// added above, so 0 would leave one more empty slice before
 				// the handler runs. A fresh slice is the no-debt state.

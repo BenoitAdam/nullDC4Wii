@@ -9,9 +9,11 @@
 #include "ngen.h"
 #include "dc/sh4/sh4_opcode_list.h"
 #include "dc/sh4/sh4_registers.h"
+#include "dc/sh4/ccn.h"
 #include "dc/mem/sh4_mem.h"
 #include "decoder_opcodes.h"
 #include "idle_loop.h"
+#include "idle_cri.h"
 
 #define NullAddress 0xFFFFFFFF
 
@@ -46,6 +48,7 @@ void DecodedBlock::Setup(u32 rpc)
 	idle_hash=0;
 	has_store=false;
 	idle_loop=false;
+	cri_idle=false;
 
 	BlockType=BET_SCL_Intr;
 	oplist.clear();
@@ -238,6 +241,9 @@ static bool crazy_taxi_loop_rule(u32 addr, u32 opcodes)
 	return head && dec_cond_block_to(head, 4, head + 0x1C) && dec_cond_block_to(head + 0x1C, 3, head);
 }
 extern "C" int get_idle_skip_preset();
+extern "C" int get_cri_idle_preset();
+
+static u16 cri_read16(u32 addr) { return ReadMem16(addr); }
 
 DecodedBlock block;
 struct
@@ -1770,6 +1776,22 @@ _end:
 		{
 			s_idle_task_log++;
 			printf("[IDLE] Shinobi task loop at %08X\n", block.start);
+			fflush(stdout);
+		}
+	}
+
+	// CRI_IDLE: the head of the CRI idle thread's loop times its turns; an idle
+	// turn leaves a debt of 16 slices (cri_idle_turn, sh4_interpreter.cpp).
+	block.cri_idle = false;
+	if (get_cri_idle_preset() && !mmucr_at())
+	{
+		const int cri = cri_idle_rule(block.start, block.opcodes, cri_read16);
+		block.cri_idle = cri != 0;
+		static u32 s_cri_log = 0;
+		if (cri && s_cri_log < 16)
+		{
+			s_cri_log++;
+			printf("[criidle] CRI idle thread at %08X (%s run)\n", block.start, cri == 2 ? "timed" : "plain");
 			fflush(stdout);
 		}
 	}

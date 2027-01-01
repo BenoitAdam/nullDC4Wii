@@ -38,6 +38,8 @@ extern "C" void hotblocks_dump(double seconds);
 extern "C" void nl_loop_dump(double seconds);
 extern "C" void nd_loop_dump(double seconds);
 extern "C" void idle_skip_dump(double seconds);
+extern "C" void cri_idle_dump(double seconds);   // CRI_IDLE (sh4_interpreter.cpp)
+extern "C" void cycle_check_dump();              // JIT_CYCLE_CHECK (wii_driver.cpp)
 // GD-ROM read census (plugs/ImgReader/ImgReader.cpp). Silent unless the
 // DISC CENSUS preset is on AND the guest actually touched the disc.
 extern "C" void disc_census_dump(double seconds);
@@ -651,6 +653,8 @@ void FASTCALL libPvr_UpdatePvr(u32 cycles)
                 nl_loop_dump(tdiff);     // no-op until a native NAOMI loop is found
                 nd_loop_dump(tdiff);     // same, diffuse loop
                 idle_skip_dump(tdiff);   // no-op unless IDLE SKIP checked a loop
+                cri_idle_dump(tdiff);    // no-op unless CRI IDLE found the thread
+                cycle_check_dump();      // no-op unless JIT CYCLE CHECK compiled new blocks
                 ccall_census_dump(tdiff, spd_vbs); // no-op unless JIT CCALLS is on
                 strip_dedup_dump(tdiff);           // same, for the STRIP DEDUP census
                 arm_jit_census_dump(tdiff);        // same, and only while the ARM7 JIT runs

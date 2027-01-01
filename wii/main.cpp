@@ -1790,6 +1790,47 @@ extern "C" {
   int get_idle_skip_preset() { return g_idle_skip_preset; }
 }
 
+// CRI_IDLE - the idle thread of CRI's ADXM sound/video library (dc/sh4/rec_v2/
+// idle_cri.h, ported from NotDC-PS3). The thread spins for ever over a server
+// table and stores on every turn, so IDLE_SKIP cannot take it. Its loop is
+// matched by exact code (two forms: plain, and one that reads the timer). Each
+// turn is timed: one as short as the shortest of the last 0.5-1 s found no work
+// and skips 16 timeslices, paid like IDLE_SHINOBI's debt and dropped by the next
+// dispatched interrupt. Works with SYS GATE on or off. PS3: default ON after a
+// Code Veronica test, no percentage measured. Games with the timed form: Code
+// Veronica, Skies of Arcadia, Sonic Adventure 2, Jet Set Radio, Quake 3; plain
+// form: Napple Tale. Logs "[criidle] CRI idle thread at ADDR" when found, then
+// turns/s and skips/s once a second. Read when a block is COMPILED.
+// Wii-untested. 0=off (legacy), 1=on (default).
+int g_cri_idle_preset = 1;
+
+// JIT_CYCLE_CHECK - where a compiled block tests for the end of the timeslice
+// (wii_driver.cpp ngen_Begin, ported from NotDC-PS3 plan 5.22).
+//   0 = legacy: every block, its 3-instruction exit inline behind a taken branch
+//   1 = every block, the exit moved behind the block's tail. Same SH4 timing as
+//       0, smaller hot code.
+//   2 = also no test in a block whose end only goes forward: every loop still
+//       tests once per turn. A slice can end a few blocks later than in 0/1; the
+//       overrun is taken off the next slice.
+// PS3 hardware: +1.9% at the same load for 2. Logs "[cyc] ... poll/nopoll" block
+// counts. Read when a block is COMPILED. Wii-untested. Default 2.
+int g_jit_cycle_check_preset = 2;
+
+// RAM_SQ_DIRECT - a store-queue flush to main RAM is one 32-byte line copy
+// (do_sqw_nommu_ram, dc/sh4/sh4_cpu.cpp, ported from NotDC-PS3 plan 5.44)
+// instead of the block-write helper with its checks, table lookup and memmove.
+// The Wii version claims the target cache line with dcbz, so the old bytes are
+// never read from MEM2. TA and VRAM flushes, and games with the MMU on, keep the
+// old path. Not measured alone on PS3. Logs "[ramsq]" once. Read when a block is
+// COMPILED. Wii-untested. 0=off (legacy), 1=on (default).
+int g_ram_sq_direct_preset = 1;
+
+extern "C" {
+  int get_cri_idle_preset()        { return g_cri_idle_preset; }
+  int get_jit_cycle_check_preset() { return g_jit_cycle_check_preset; }
+  int get_ram_sq_direct_preset()   { return g_ram_sq_direct_preset; }
+}
+
 // NATIVE NAOMI VERTEX LOOPS (wii/dc/sh4/rec_v2/wii_jit_nlloop.cpp, wii_driver.cpp,
 // ported from NotDC-PS3): three recognised library loops run as native PowerPC
 // code, batching 32-byte TA vertex records into the Wii TA decoder.
@@ -3617,6 +3658,9 @@ void checkBiosFiles()
 #define OPT_JIT_NL_LOOP08 164 // Page 10 (JIT/DYNAREC PART 1)
 #define OPT_JIT_NL_DIFF   165 // Page 10 (JIT/DYNAREC PART 1)
 #define OPT_CRAZY_TAXI_HACK 166 // Page 9 (EXPERIMENTAL STUFF & DEBUG)
+#define OPT_CRI_IDLE    167 // Page 6 (CORE CPU)
+#define OPT_JIT_CYCLE_CHECK 168 // Page 11 (JIT/DYNAREC PART 2)
+#define OPT_RAM_SQ_DIRECT 169 // Page 11 (JIT/DYNAREC PART 2)
 #define OPT_GDROM_071_STATUS 158 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_SQ_VRAM_INTERLEAVE 159 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_TEX_WRAP_GUARD 96 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
@@ -3860,7 +3904,8 @@ static const int OPT_PAGE6_ROWS[] = {
   OPT_IDLE_HOOK,
   OPT_IDLE_SHINOBI,
   OPT_IDLE_X3,
-  OPT_IDLE_SKIP
+  OPT_IDLE_SKIP,
+  OPT_CRI_IDLE
 };
 
 // Page 7 - CORE GPU
@@ -3932,7 +3977,9 @@ static const int OPT_PAGE11_ROWS[] = {
   OPT_JIT_MAC,
   OPT_JIT_FSCHG,
   OPT_JIT_CR0,
+  OPT_JIT_CYCLE_CHECK,
   OPT_BLOCKCOPY,
+  OPT_RAM_SQ_DIRECT,
   OPT_JIT_FSQRT,
   OPT_JIT_FIPR,
   OPT_DIV32_FIX
@@ -5018,6 +5065,15 @@ bool displayOptionsMenu()
       case 1: printf("[< ON (HASH CHECK)   >]"); break;
     }
     printf(" pure loop: no work, same regs");
+    printf("\n");
+
+    // --- Row: CRI_IDLE - CRI sound library idle thread (idle_cri.h) ---
+    printf("%s CRI IDLE       : ", (selectedRow == OPT_CRI_IDLE) ? MENU_CURSOR : MENU_NOCURSOR);
+    switch (g_cri_idle_preset) {
+      case 0: printf("[< OFF (LEGACY)      >]"); break;
+      case 1: printf("[< ON (DEBT TIL IRQ) >]"); break;
+    }
+    printf(" CRI sound thread: Veronica/SA2");
     printf("\n\n");
 
     printOptionsFooter();
@@ -5467,6 +5523,16 @@ bool displayOptionsMenu()
     printf(" cmp+bt: branch on CR0, skip mfcr");
     printf("\n");
 
+    // --- Row: JIT_CYCLE_CHECK - where a block tests for the slice's end ---
+    printf("%s JIT CYCLE CHECK: ", (selectedRow == OPT_JIT_CYCLE_CHECK) ? MENU_CURSOR : MENU_NOCURSOR);
+    switch (g_jit_cycle_check_preset) {
+      case 0: printf("[< ALL (LEGACY)      >]"); break;
+      case 1: printf("[< ALL (COLD EXIT)   >]"); break;
+      case 2: printf("[< LOOPS ONLY        >]"); break;
+    }
+    printf(" end-of-slice test in JIT blocks");
+    printf("\n");
+
     // --- Row: BLOCKCOPY - bulk block transfers instead of per-word ---
     printf("%s BLOCK COPY     : ", (selectedRow == OPT_BLOCKCOPY) ? MENU_CURSOR : MENU_NOCURSOR);
     switch (g_blockcopy_preset) {
@@ -5474,6 +5540,15 @@ bool displayOptionsMenu()
       case 1: printf("[< ON (BULK COPY+2%%)>]"); break;
     }
     printf(" store queue+DMA, no per-word call");
+    printf("\n");
+
+    // --- Row: RAM_SQ_DIRECT - store queue to main RAM as one line copy ---
+    printf("%s RAM SQ DIRECT  : ", (selectedRow == OPT_RAM_SQ_DIRECT) ? MENU_CURSOR : MENU_NOCURSOR);
+    switch (g_ram_sq_direct_preset) {
+      case 0: printf("[< OFF (LEGACY)      >]"); break;
+      case 1: printf("[< ON (LINE COPY)    >]"); break;
+    }
+    printf(" store queue to RAM: 32B copy");
     printf("\n");
 
     // --- Row: JIT_FSQRT - inline sqrt instead of the libm call ---
@@ -5842,6 +5917,9 @@ bool displayOptionsMenu()
         case OPT_IDLE_SHINOBI:   g_idle_shinobi_preset    = (g_idle_shinobi_preset    + 1) % 2; break;
         case OPT_IDLE_X3:        g_idle_x3_preset         = (g_idle_x3_preset         + 1) % 2; break;
         case OPT_IDLE_SKIP:      g_idle_skip_preset       = (g_idle_skip_preset       + 1) % 2; break;
+        case OPT_CRI_IDLE:       g_cri_idle_preset        = (g_cri_idle_preset        + 1) % 2; break;
+        case OPT_JIT_CYCLE_CHECK: g_jit_cycle_check_preset = (g_jit_cycle_check_preset + 2) % 3; break;
+        case OPT_RAM_SQ_DIRECT:  g_ram_sq_direct_preset   = (g_ram_sq_direct_preset   + 1) % 2; break;
         case OPT_MMIO64_FIX:     g_mmio64_fix_preset      = (g_mmio64_fix_preset      + 1) % 2; break;
         case OPT_FLASH_CHIP:     g_flash_chip_preset      = (g_flash_chip_preset      + 1) % 2; break;
         case OPT_FLASH_SAVE:     g_flash_save_preset      = (g_flash_save_preset      + 1) % 2; break;
@@ -6022,6 +6100,9 @@ bool displayOptionsMenu()
         case OPT_IDLE_SHINOBI:   g_idle_shinobi_preset    = (g_idle_shinobi_preset    + 1) % 2; break;
         case OPT_IDLE_X3:        g_idle_x3_preset         = (g_idle_x3_preset         + 1) % 2; break;
         case OPT_IDLE_SKIP:      g_idle_skip_preset       = (g_idle_skip_preset       + 1) % 2; break;
+        case OPT_CRI_IDLE:       g_cri_idle_preset        = (g_cri_idle_preset        + 1) % 2; break;
+        case OPT_JIT_CYCLE_CHECK: g_jit_cycle_check_preset = (g_jit_cycle_check_preset + 1) % 3; break;
+        case OPT_RAM_SQ_DIRECT:  g_ram_sq_direct_preset   = (g_ram_sq_direct_preset   + 1) % 2; break;
         case OPT_MMIO64_FIX:     g_mmio64_fix_preset      = (g_mmio64_fix_preset      + 1) % 2; break;
         case OPT_FLASH_CHIP:     g_flash_chip_preset      = (g_flash_chip_preset      + 1) % 2; break;
         case OPT_FLASH_SAVE:     g_flash_save_preset      = (g_flash_save_preset      + 1) % 2; break;
@@ -7358,6 +7439,10 @@ int main(int argc, wchar *argv[])
     printf("Idle Shinobi   : %s\n", g_idle_shinobi_preset ? "ON (DEBT TIL IRQ)" : "OFF (LEGACY)");
     printf("Idle X3 Back   : %s\n", g_idle_x3_preset ? "ON (X3 BACKWARD)" : "OFF (X30, LEGACY)");
     printf("Idle Skip      : %s\n", g_idle_skip_preset ? "ON (HASH CHECK)" : "OFF (LEGACY)");
+    printf("CRI Idle       : %s\n", g_cri_idle_preset ? "ON (DEBT TIL IRQ)" : "OFF (LEGACY)");
+    printf("JIT Cycle Check: %s\n", g_jit_cycle_check_preset == 2 ? "LOOPS ONLY" :
+                                     g_jit_cycle_check_preset == 1 ? "ALL (COLD EXIT)" : "ALL (LEGACY)");
+    printf("RAM SQ Direct  : %s\n", g_ram_sq_direct_preset ? "ON (LINE COPY)" : "OFF (LEGACY)");
     printf("JIT NL 0.9     : %s\n", g_jit_nl_loop_preset ? "ON (NATIVE)"    : "OFF (LEGACY)");
     printf("JIT NL 0.8     : %s\n", g_jit_nl_loop08_preset ? "ON (NATIVE)"  : "OFF (LEGACY)");
     printf("JIT NL DIFF    : %s\n", g_jit_nl_diffuse_preset ? "ON (NATIVE)" : "OFF (LEGACY)");

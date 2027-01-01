@@ -770,6 +770,24 @@
                                without it Sonic Adventure slows on PS3.
                                Default on. Read when code is COMPILED, so set
                                it before launching.
+        cri_idle=on         <- on/off, the idle thread of CRI's sound library
+                               (NotDC-PS3). Found by exact code, two forms. A
+                               turn that did no work skips 16 timeslices, until
+                               the next interrupt. Code Veronica, Skies of
+                               Arcadia, Sonic Adventure 2, Jet Set Radio, Quake
+                               3, Napple Tale. Default on. Read when code is
+                               COMPILED, so set it before launching.
+        jit_cycle_check=loops <- off/cold/loops (or 0/1/2; on = loops), where a
+                               compiled block tests for the timeslice's end
+                               (NotDC-PS3, +1.9% there). off: every block,
+                               legacy code. cold: every block, the exit moved
+                               out of the hot code, same timing. loops: only
+                               blocks that can close a loop. Default loops. Set
+                               before launching.
+        ram_sq_direct=on    <- on/off, a store-queue flush to main RAM is one
+                               32-byte cache-line copy, without the block-write
+                               helper (NotDC-PS3). TA and VRAM flushes are
+                               unchanged. Default on. Set before launching.
         mmio64_fix=on       <- on/off, word order of a 64-bit pair access
                                (fmov.d / SZ=1 fmov) on a HANDLER region: OC-RAM
                                (0x7C000000), the 32-bit VRAM window, AICA RAM,
@@ -1618,6 +1636,9 @@ extern int g_idle_hook_preset;
 extern int g_idle_shinobi_preset;
 extern int g_idle_x3_preset;
 extern int g_idle_skip_preset;
+extern int g_cri_idle_preset;
+extern int g_jit_cycle_check_preset;
+extern int g_ram_sq_direct_preset;
 extern int g_jit_nl_loop_preset;
 extern int g_jit_nl_loop08_preset;
 extern int g_jit_nl_diffuse_preset;
@@ -1814,6 +1835,9 @@ struct GamePreset
     int idle_shinobi;
     int idle_x3;
     int idle_skip;
+    int cri_idle;
+    int jit_cycle_check;
+    int ram_sq_direct;
     int jit_nl_loop;
     int jit_nl_loop08;
     int jit_nl_diffuse;
@@ -2027,6 +2051,15 @@ static int parse_render_delay(const char* v)
     if (key_eq(v, "flycast") || strcmp(v, "2") == 0) return 2;
     if (key_eq(v, "hw")) return 1;
     return parse_bool(v);   // on/off/1/0/true/false/yes/no
+}
+
+// jit_cycle_check: 0 off (legacy), 1 cold exit, 2 loops only. `on` means loops only.
+static int parse_cycle_check(const char* v)
+{
+    if (key_eq(v, "loops") || strcmp(v, "2") == 0) return 2;
+    if (key_eq(v, "cold")  || strcmp(v, "1") == 0) return 1;
+    const int b = parse_bool(v);   // on/off/0/true/false/yes/no
+    return b > 0 ? 2 : b;
 }
 
 // flash_broadcast: 0 off, 1 disc, 2 ntsc. `on` means the hardware-tested disc rule.
@@ -2495,6 +2528,9 @@ static void apply_kv(GamePreset* p, const char* key, const char* val)
     else if (key_eq(key, "idle_shinobi"))   p->idle_shinobi   = parse_bool(val);
     else if (key_eq(key, "idle_x3"))        p->idle_x3        = parse_bool(val);
     else if (key_eq(key, "idle_skip"))      p->idle_skip      = parse_bool(val);
+    else if (key_eq(key, "cri_idle"))       p->cri_idle       = parse_bool(val);
+    else if (key_eq(key, "jit_cycle_check")) p->jit_cycle_check = parse_cycle_check(val);
+    else if (key_eq(key, "ram_sq_direct"))  p->ram_sq_direct  = parse_bool(val);
     else if (key_eq(key, "jit_nl_loop"))    p->jit_nl_loop    = parse_bool(val);
     else if (key_eq(key, "jit_nl_loop08"))  p->jit_nl_loop08  = parse_bool(val);
     else if (key_eq(key, "jit_nl_diffuse")) p->jit_nl_diffuse = parse_bool(val);
@@ -2666,6 +2702,9 @@ static void preset_clear(GamePreset* cur)
     cur->idle_shinobi = -1;
     cur->idle_x3 = -1;
     cur->idle_skip = -1;
+    cur->cri_idle = -1;
+    cur->jit_cycle_check = -1;
+    cur->ram_sq_direct = -1;
     cur->jit_nl_loop = -1;
     cur->jit_nl_loop08 = -1;
     cur->jit_nl_diffuse = -1;
@@ -2874,6 +2913,9 @@ static void preset_apply_fields(const GamePreset* p)
     if (p->idle_shinobi   >= 0) { g_idle_shinobi_preset   = p->idle_shinobi;   printf("  idle_shinobi   -> %d\n", p->idle_shinobi);   }
     if (p->idle_x3        >= 0) { g_idle_x3_preset        = p->idle_x3;        printf("  idle_x3        -> %d\n", p->idle_x3);        }
     if (p->idle_skip      >= 0) { g_idle_skip_preset      = p->idle_skip;      printf("  idle_skip      -> %d\n", p->idle_skip);      }
+    if (p->cri_idle       >= 0) { g_cri_idle_preset       = p->cri_idle;       printf("  cri_idle       -> %d\n", p->cri_idle);       }
+    if (p->jit_cycle_check >= 0) { g_jit_cycle_check_preset = p->jit_cycle_check; printf("  jit_cycle_check -> %d\n", p->jit_cycle_check); }
+    if (p->ram_sq_direct  >= 0) { g_ram_sq_direct_preset  = p->ram_sq_direct;  printf("  ram_sq_direct  -> %d\n", p->ram_sq_direct);  }
     if (p->jit_nl_loop    >= 0) { g_jit_nl_loop_preset    = p->jit_nl_loop;    printf("  jit_nl_loop    -> %d\n", p->jit_nl_loop);    }
     if (p->jit_nl_loop08  >= 0) { g_jit_nl_loop08_preset  = p->jit_nl_loop08;  printf("  jit_nl_loop08  -> %d\n", p->jit_nl_loop08);  }
     if (p->jit_nl_diffuse >= 0) { g_jit_nl_diffuse_preset = p->jit_nl_diffuse; printf("  jit_nl_diffuse -> %d\n", p->jit_nl_diffuse); }

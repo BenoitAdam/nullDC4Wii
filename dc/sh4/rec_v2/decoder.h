@@ -45,6 +45,7 @@ public:
 				//interrupt drops (Shinobi; decoder.cpp idle_task_rule)
 	bool has_store;		//may write guest memory (writem/pref/ifb)
 	bool idle_loop;		//pure backward loop: no stores, no register hazard
+	bool cri_idle;		//CRI_IDLE: head of the CRI idle thread's loop (idle_cri.h)
 
 	u32 BranchBlock;	//STATIC_*,COND_*: jump target
 	u32 NextBlock;		//*_CALL,COND_*: next block (by position)
