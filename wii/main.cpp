@@ -2143,6 +2143,17 @@ extern "C" {
   int get_puyo_hack_preset() { return g_puyo_hack_preset; }
 }
 
+// CRAZY_TAXI_HACK - Crazy Taxi's ~33 s loading screen (dc/sh4/rec_v2/decoder.cpp,
+// crazy_taxi_loop_rule). The x30 idle rule billed the game's two list loops as
+// wait loops, 91% of the emulated CPU. IDLE_X3 confirmed the cause on Dolphin;
+// this applies its x3 to those loops only, so gameplay keeps its timing. Read
+// when a block is COMPILED. Confirmed on Crazy Taxi 1 with IDLE_X3 off; Crazy
+// Taxi 2 uses idle_x3=on instead (its cfg section). 0=off (legacy, default), 1=on.
+int g_crazy_taxi_hack_preset = 0;
+extern "C" {
+  int get_crazy_taxi_hack_preset() { return g_crazy_taxi_hack_preset; }
+}
+
 // wince=yes in game_presets.cfg (see game_presets.cpp): the game is built on
 // Sega's Windows CE devkit rather than the plain Katana SDK. Nothing needs to
 // be HLE'd for these — the CE kernel ships on the game disc and runs as
@@ -2949,6 +2960,7 @@ static void write_custom_config(FILE* f, const char* game_base)
   fprintf(f, "hokuto_hack=%d\n",                 g_hokuto_hack_preset ? 1 : 0);
   fprintf(f, "puyo_hack=%d\n",                   g_puyo_hack_preset ? 1 : 0);
   fprintf(f, "dino_crisis_inventory_hack=%d\n",  g_dino_crisis_inventory_hack_preset ? 1 : 0);
+  fprintf(f, "crazy_taxi_hack=%d\n",             g_crazy_taxi_hack_preset ? 1 : 0);
 
   fprintf(f, "\n;; CPU TIMING\n");
   fprintf(f, "sh4_clock=%d\n",     g_sh4_clock_preset);
@@ -3585,6 +3597,7 @@ void checkBiosFiles()
 #define OPT_JIT_NL_LOOP   163 // Page 10 (JIT/DYNAREC PART 1)
 #define OPT_JIT_NL_LOOP08 164 // Page 10 (JIT/DYNAREC PART 1)
 #define OPT_JIT_NL_DIFF   165 // Page 10 (JIT/DYNAREC PART 1)
+#define OPT_CRAZY_TAXI_HACK 166 // Page 9 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_GDROM_071_STATUS 158 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_SQ_VRAM_INTERLEAVE 159 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
 #define OPT_TEX_WRAP_GUARD 96 // Page 10 (EXPERIMENTAL STUFF & DEBUG)
@@ -3869,6 +3882,7 @@ static const int OPT_PAGE9_ROWS[] = {
   OPT_HOKUTO_HACK,
   OPT_PUYO_HACK,
   OPT_DINO_CRISIS_INVENTORY_HACK,
+  OPT_CRAZY_TAXI_HACK,
   OPT_DEBUG_SKIP_TEX
 };
 
@@ -5231,6 +5245,15 @@ bool displayOptionsMenu()
       case 1: printf("[< ON (RAM hack)     >]"); break;
     }
     printf(" Dino Crisis : inventory fix");
+    printf("\n");
+
+    // --- Row: Crazy Taxi loading loops, x3 instead of x30 (decoder.cpp crazy_taxi_loop_rule) ---
+    printf("%s TAXI HACK      : ", (selectedRow == OPT_CRAZY_TAXI_HACK) ? MENU_CURSOR : MENU_NOCURSOR);
+    switch (g_crazy_taxi_hack_preset) {
+      case 0: printf("[< OFF               >]"); break;
+      case 1: printf("[< ON (LOADING LOOP) >]"); break;
+    }
+    printf(" Crazy Taxi : fast loading");
     printf("\n\n");
 
     // --- Row: skip one texture's strips (bisection aid, address from the cfg) ---
@@ -5762,6 +5785,7 @@ bool displayOptionsMenu()
         case OPT_LAYER_SORT:  g_layer_sort_preset     = (g_layer_sort_preset       + 1) % 2; break;
         case OPT_LIST_ORDER:  g_list_order_preset     = (g_list_order_preset       + 1) % 2; break;
         case OPT_PUYO_HACK:    g_puyo_hack_preset      = (g_puyo_hack_preset       + 1) % 2; break;
+        case OPT_CRAZY_TAXI_HACK: g_crazy_taxi_hack_preset = (g_crazy_taxi_hack_preset + 1) % 2; break;
         case OPT_HOKUTO_HACK: g_hokuto_hack_preset    = (g_hokuto_hack_preset      + 1) % 2; break;
         case OPT_EXIT_FIX:    g_exit_fix_preset       = (g_exit_fix_preset         + 3) % 4; break;
         case OPT_ISP_DEPTH_FUNC: g_isp_depth_func_preset = (g_isp_depth_func_preset + 2) % 3; break;
@@ -5941,6 +5965,7 @@ bool displayOptionsMenu()
         case OPT_LAYER_SORT:  g_layer_sort_preset     = (g_layer_sort_preset       + 1) % 2; break;
         case OPT_LIST_ORDER:  g_list_order_preset     = (g_list_order_preset       + 1) % 2; break;
         case OPT_PUYO_HACK:    g_puyo_hack_preset      = (g_puyo_hack_preset       + 1) % 2; break;
+        case OPT_CRAZY_TAXI_HACK: g_crazy_taxi_hack_preset = (g_crazy_taxi_hack_preset + 1) % 2; break;
         case OPT_HOKUTO_HACK: g_hokuto_hack_preset    = (g_hokuto_hack_preset      + 1) % 2; break;
         case OPT_EXIT_FIX:    g_exit_fix_preset       = (g_exit_fix_preset         + 1) % 4; break;
         case OPT_ISP_DEPTH_FUNC: g_isp_depth_func_preset = (g_isp_depth_func_preset + 1) % 3; break;
@@ -7326,6 +7351,7 @@ int main(int argc, wchar *argv[])
       printf("Canvas Width   : %d\n", g_canvas_width_preset);
     printf("Hokuto Hack    : %s\n", g_hokuto_hack_preset ? "ON (TR TIER SORT)" : "OFF (LEGACY)");
     printf("Puyo Hack      : %s\n", g_puyo_hack_preset ? "ON (RAM hack)" : "OFF (LEGACY)");
+    printf("Taxi Hack      : %s\n", g_crazy_taxi_hack_preset ? "ON (LOADING LOOP X3)" : "OFF (LEGACY)");
     printf("Exit Fix       : %s\n", g_exit_fix_preset == 3 ? "SAFE + WATCHDOG + HOST POLL" :
                                      g_exit_fix_preset == 2 ? "SAFE + WATCHDOG" :
                                      g_exit_fix_preset == 1 ? "SAFE SHUTDOWN"   : "OFF (LEGACY)");

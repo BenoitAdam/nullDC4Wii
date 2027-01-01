@@ -204,6 +204,39 @@ static bool idle_task_rule(u32 addr, u32 opcodes)
 
 extern "C" int get_idle_shinobi_preset();
 extern "C" int get_idle_x3_preset();
+
+// ----------------------------------------------------------------------------
+// CRAZY_TAXI_HACK preset (wii/main.cpp). Crazy Taxi's ~33 s loading screen: two
+// list loops (8C156388 and 8C1563D8) took 91% of the emulated CPU, because the
+// x30 idle rule below bills both of their small blocks 30x. IDLE_X3 cures it but
+// re-bills the whole game; this is the same x3 for that loop shape only:
+//   head:     4 ops, bt/bf to head+0x1C     (the skipped part is not seen running)
+//   head+1C:  3 ops, bt/bf back to head
+// Matched by shape and branch targets, not by address.
+// ----------------------------------------------------------------------------
+extern "C" int get_crazy_taxi_hack_preset();
+
+// Target of the bt/bf (or bt/s, bf/s) at addr, 0 for any other opcode.
+static u32 dec_cond_target(u32 addr, bool delayed)
+{
+	const u32 op = ReadMem16(addr);
+	if ((op & 0xFD00) != (delayed ? 0x8D00u : 0x8900u))
+		return 0;
+	return addr + 4 + (s32)(s8)(op & 0xFF) * 2;
+}
+
+// Does the n-op block at addr end in a conditional branch to target?
+static bool dec_cond_block_to(u32 addr, u32 n, u32 target)
+{
+	return dec_cond_target(addr + (n - 1) * 2, false) == target ||
+	       dec_cond_target(addr + (n - 2) * 2, true) == target;
+}
+
+static bool crazy_taxi_loop_rule(u32 addr, u32 opcodes)
+{
+	const u32 head = opcodes == 4 ? addr : opcodes == 3 ? addr - 0x1C : 0;
+	return head && dec_cond_block_to(head, 4, head + 0x1C) && dec_cond_block_to(head + 0x1C, 3, head);
+}
 extern "C" int get_idle_skip_preset();
 
 DecodedBlock block;
@@ -1639,7 +1672,18 @@ _end:
 				// Reicast's x3, only for bf or a backward bt, bills them closer
 				// to real; it costs ~x1.5 SH4 host time, so it only pays for a
 				// game below its frame rate with host time to spare.
-				if (!get_idle_x3_preset())
+				const bool taxi=get_crazy_taxi_hack_preset() && crazy_taxi_loop_rule(block.start,block.opcodes);
+				if (taxi)
+				{
+					static u32 s_taxi_log=0;
+					if (s_taxi_log<16)
+					{
+						s_taxi_log++;
+						printf("[IDLE] Crazy Taxi list loop block at %08X: x3, not x30\n",block.start);
+						fflush(stdout);
+					}
+				}
+				if (!get_idle_x3_preset() && !taxi)
 					block.cycles*=30;
 				else if (block.BlockType==BET_Cond_0 || block.BranchBlock<=block.start)
 					block.cycles*=3;

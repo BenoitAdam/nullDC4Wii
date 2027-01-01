@@ -1261,6 +1261,8 @@
                                 several UNBOUNDED waits, and the legacy path
                                 handed it a machine still running flat out.
                                 Global, not per-game -- set it in [default].
+        crazy_taxi_hack=on  <- on/off, Crazy Taxi ONLY: bills its two loading
+                               list loops x3 instead of x30 (33 s load)
         dino_crisis_inventory_hack=on <- on/off, forces one hardcoded texture
                                 address (0x242000, see gxRend.cpp
                                 DINO_CRISIS_INVENTORY_HACK()) to
@@ -1543,6 +1545,7 @@ extern int g_bg_poly_preset;
 extern int g_layer_sort_preset;
 extern int g_hokuto_hack_preset;
 extern int g_puyo_hack_preset;
+extern int g_crazy_taxi_hack_preset;
 extern int g_exit_fix_preset;
 extern int g_wince_preset;
 extern int g_isp_depth_func_preset;
@@ -1734,6 +1737,7 @@ struct GamePreset
     int layer_sort;
     int hokuto_hack;
     int puyo_hack;
+    int crazy_taxi_hack;
     int exit_fix;
     int wince;
     int boot_message_set;               // 0 = key absent, 1 = boot_message given
@@ -2394,6 +2398,7 @@ static void apply_kv(GamePreset* p, const char* key, const char* val)
     else if (key_eq(key, "layer_sort"))     p->layer_sort     = parse_bool(val);
     else if (key_eq(key, "hokuto_hack"))    p->hokuto_hack    = parse_bool(val);
     else if (key_eq(key, "puyo_hack"))      p->puyo_hack      = parse_bool(val);
+    else if (key_eq(key, "crazy_taxi_hack")) p->crazy_taxi_hack = parse_bool(val);
     else if (key_eq(key, "exit_fix"))       p->exit_fix       = atoi(val);
     else if (key_eq(key, "wince"))          p->wince          = parse_bool(val);
     else if (key_eq(key, "boot_message"))   parse_boot_message(p, val);
@@ -2566,6 +2571,7 @@ static void preset_clear(GamePreset* cur)
     cur->layer_sort = -1;
     cur->hokuto_hack = -1;
     cur->puyo_hack = -1;
+    cur->crazy_taxi_hack = -1;
     cur->exit_fix = -1;
     cur->wince = -1;
     cur->boot_message_set = 0;
@@ -2754,6 +2760,7 @@ static void preset_apply_fields(const GamePreset* p)
     if (p->bg_poly        >= 0) { g_bg_poly_preset       = p->bg_poly;         printf("  bg_poly        -> %d\n", p->bg_poly);        }
     if (p->layer_sort     >= 0) { g_layer_sort_preset    = p->layer_sort;      printf("  layer_sort     -> %d\n", p->layer_sort);     }
     if (p->hokuto_hack    >= 0) { g_hokuto_hack_preset   = p->hokuto_hack;     printf("  hokuto_hack    -> %d\n", p->hokuto_hack);    }
+    if (p->crazy_taxi_hack >= 0) { g_crazy_taxi_hack_preset = p->crazy_taxi_hack; printf("  crazy_taxi_hack -> %d\n", p->crazy_taxi_hack); }
     if (p->puyo_hack      >= 0) { g_puyo_hack_preset     = p->puyo_hack;       printf("  puyo_hack      -> %d\n", p->puyo_hack);      }
     if (p->exit_fix       >= 0) { g_exit_fix_preset      = p->exit_fix;        printf("  exit_fix       -> %d\n", p->exit_fix);       }
     // wince is deliberately NOT sticky, unlike every field above: it has no
