@@ -427,13 +427,6 @@ Warning : ON causes a bug with Vertex Displacement (water mostly) : https://gith
 
 Costs 4 bytes/vertex + one TEV stage on fogged polygons only, and recolours every fogged polygon in the scene - stays per-game.
 
-#### FOG INDEX FIX
-
-| Mode | Settings | Rendering |
-|------|----------| ------------------------- |
-| **OFF (legacy)** | Fog table indexed by W x density | Standard |
-| **ON (density/W, default)** | Fog table indexed by density/W, as the PVR does with its 1/W depth | Correct fog falloff. Only has an effect while FOG is ON |
-
 #### BG POLYGON
 
 | Mode | Settings | Rendering |

@@ -1072,8 +1072,8 @@ extern "C" int get_seam_fix_preset();
 // ── FOG() ─────────────────────────────────────────────────────────────────
 // PVR2 fog. Real hardware fogs every pixel in the TSP stage, before the
 // blending unit, and each polygon picks its own mode through TSP.FogCtrl:
-//   0 = Look Up Table   fog coefficient = FOG_TABLE[] sampled with the pixel's
-//                       W scaled by FOG_DENSITY; colour = FOG_COL_RAM
+//   0 = Look Up Table   fog coefficient = FOG_TABLE[] sampled at
+//                       FOG_DENSITY * the pixel's 1/W; colour = FOG_COL_RAM
 //   1 = Per Vertex      fog coefficient = the vertex's OFFSET COLOUR ALPHA
 //                       (the game computes the ramp itself); colour = FOG_COL_VERT
 //   2 = No Fog          polygon is not fogged
@@ -1108,8 +1108,6 @@ extern "C" int get_seam_fix_preset();
 // so it is a per-game opt-in like every other renderer preset here.
 extern "C" int get_fog_preset();
 #define FOG() (get_fog_preset() == 1)
-// FOG_INDEX (wii/main.cpp): fog table indexed by density/W, see FogTableLookup().
-extern "C" int get_fog_index_preset();
 
 // Translucent depth sort
 extern "C" int get_trans_sort_preset();
@@ -3663,7 +3661,6 @@ void UpdateDepthPlanes()
 
 // Decoded once per render from the PVR fog registers.
 static float s_fog_density  = 0.0f; // FOG_DENSITY as a plain float
-static bool  s_fog_inv_w    = true; // FOG_INDEX: index the table with density/W (cached per render)
 static u32   s_fog_col_ram  = 0;    // FOG_COL_RAM,  0x00RRGGBB (LUT modes)
 static u32   s_fog_col_vert = 0;    // FOG_COL_VERT, 0x00RRGGBB (per-vertex mode)
 
@@ -3688,7 +3685,6 @@ static void FogFrameSetup()
     else { union { u32 i; float f; } u2; u2.i = (u32)be << 23; p2 = u2.f; }
 
     s_fog_density  = (float)mant * (1.0f / 128.0f) * p2;
-    s_fog_inv_w    = get_fog_index_preset() != 0;
     s_fog_col_ram  = FOG_COL_RAM  & 0x00FFFFFFu;
     s_fog_col_vert = FOG_COL_VERT & 0x00FFFFFFu;
 }
@@ -3696,10 +3692,10 @@ static void FogFrameSetup()
 // Evaluates the 128-entry PVR fog look-up table for one vertex, returning the
 // fog coefficient as 0 (no fog) .. 255 (fully fogged).
 //
-// Hardware indexes the table by the FLOATING-POINT SHAPE of z = W*FOG_DENSITY
+// Hardware indexes the table by the FLOATING-POINT SHAPE of z = FOG_DENSITY/W
 // clamped to [1, 256): the exponent (0..7) picks one of 8 octaves and the top
-// 4 mantissa bits pick one of 16 steps inside it, so the ramp is fine near the
-// fog start and coarse far away. That is why this needs no log2/pow — the
+// 4 mantissa bits pick one of 16 steps inside it, so the ramp is fine far
+// from the camera (small z) and coarse close to it. That is why this needs no log2/pow — the
 // exponent and mantissa fields ARE the index, so the whole lookup is integer
 // bit work on the float's bit pattern.
 //
@@ -3710,30 +3706,20 @@ static void FogFrameSetup()
 // W here is this file's depth convention (see vtx_min_Z/vtx_max_Z): the real
 // eye-space W, larger = farther.
 //
-// FOG_INDEX (flycastPS3 other_fix.md 4.1): the PVR -- whose per-pixel depth is
-// 1/W -- indexes the table with FOG_DENSITY * (1/W), as Flycast's shader does
-// (vtx_uv.z = vpos.z * FOG_DENSITY, vpos.z = 1/W). With W in hand that is
-// density / W, so a FARTHER vertex gets a SMALLER index; the game's table is
-// laid out for that. The legacy W * density ran the other way and, at a
-// typical density, put nearly every vertex in the last entry. W = 0 (1/W =
-// +inf, see INF_VTX) clamps to the last entry rather than dividing by zero.
+// The PVR's per-pixel depth is 1/W and it indexes the table with
+// FOG_DENSITY * (1/W), as Flycast's shader does, so a FARTHER vertex gets a
+// SMALLER index. Vertex::z (and the BG quad's z) is a true W -- vert_base()
+// does W = 1 / max(TA z, g_vert_z_clamp) -- hence density / W below. W = 0
+// (1/W = +inf, see INF_VTX) clamps to the last entry, the nearest one, rather
+// than dividing by zero.
 //
-// AUDIT NOTES (2026-11-12) -- fog_index is default OFF; revisit if digging here:
-//  * The rule is UNPROVEN either way. ON (density/W == density * raw 1/W) rests
-//    on Flycast's GLES shader + one PS3 result (Ecco). Against it: a hand-trace
-//    of Flycast's DIV_POS_Z path gave density*W (never run), and Walt Disney
-//    Magical Racing Tour on Dolphin needs fog=on + fog_index=OFF (ON gave a
-//    hang with a looping "8-bit VRAM writes" message -- mechanism UNEXPLAINED:
-//    no VRAM writes here and GX output doesn't feed the emulated CPU; re-run
-//    ON twice to see if it is reproducible, could be timing / a boot race).
-//  * Vertex::z (and the BG quad's z) is a true W: vert_base() does
-//    W = 1 / max(TA z, g_vert_z_clamp). So density/W == density * raw 1/W.
-//  * Far geometry and the BG are floored at W = 1/g_vert_z_clamp (1e4, 1e5 with
-//    FAR_CLAMP): ON drives them to index 0, OFF saturates them to index 127,
-//    so a sky quad gets OPPOSITE table ends under the two rules.
-//  * W = 0 (1/W = +inf) -> 255.999 under ON (nearest, last entry).
-//  * Cost: one fdivs per LUT-fogged vertex; re-inverting W loses a hair of
-//    precision (storing raw 1/W would avoid it, not worth a Vertex change).
+// This was a preset (fog_index, "FOG INDEX FIX") next to a legacy W * density
+// rule that ran the table backwards. Removed once confirmed: Resident Evil Code
+// Veronica's intro cell matches Flycast, and its table read this way is exactly
+// a linear ramp, 0% at the camera to 100% at W = density.
+// UNEXPLAINED: Walt Disney Magical Racing Tour hung at start on Dolphin with
+// this rule and fog on (looping "8-bit VRAM writes"), not with W * density. No
+// VRAM is written here, so it may have been timing. Its cfg keeps fog off.
 //
 // If a Wii test shows the ramp running the wrong way WITHIN each step (banded
 // or sawtooth fog rather than smooth), the two bytes of an entry are the pair
@@ -3741,8 +3727,7 @@ static void FogFrameSetup()
 // clear instead, the suspect is FogFrameSetup()'s FOG_DENSITY decode, not this.
 static INLINE u32 FogTableLookup(float W)
 {
-    float z = s_fog_inv_w ? ((W > 0.0f) ? s_fog_density / W : 255.999f)
-                          : W * s_fog_density;
+    float z = (W > 0.0f) ? s_fog_density / W : 255.999f;
     // Written as !(z > 1.0f) so NaN lands in the clamp too — same reasoning as
     // vert_base()'s depth guard: every comparison against NaN is false, so a
     // "<"-shaped test would let NaN through and index the table with garbage.
@@ -14050,9 +14035,9 @@ static void scene_dump_pass()
            (u32)FPU_CULL_VAL, (u32)FPU_PERP_VAL);
 
     // How the game can darken a scene besides drawing something over it.
-    printf("[SCN]     FOG preset=%d index=%d COL_RAM=%08X COL_VERT=%08X DENSITY=%08X "
+    printf("[SCN]     FOG preset=%d COL_RAM=%08X COL_VERT=%08X DENSITY=%08X "
            "CLAMP=%08X..%08X table",
-           get_fog_preset(), get_fog_index_preset(), (u32)FOG_COL_RAM, (u32)FOG_COL_VERT,
+           get_fog_preset(), (u32)FOG_COL_RAM, (u32)FOG_COL_VERT,
            (u32)FOG_DENSITY, (u32)FOG_CLAMP_MIN, (u32)FOG_CLAMP_MAX);
     for (int i = 0; i < 128; i += 8)
       printf(" %04X", (u32)(FOG_TABLE[i] & 0xFFFF));

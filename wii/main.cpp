@@ -451,23 +451,6 @@ extern "C" {
   int get_fog_preset() { return g_fog_preset; }
 }
 
-// FOG_INDEX - how the FOG preset indexes the PVR fog table (gxRend.cpp
-// FogTableLookup; flycastPS3 other_fix.md 4.1). The PVR's per-pixel depth is
-// 1/W, and it indexes the table with FOG_DENSITY * (1/W) -- Flycast does the
-// same. The FOG code used W * FOG_DENSITY, so the index ran the wrong way with
-// distance and, at a game's real density, nearly every vertex fell into the
-// last entry. On = density / W. Only matters with FOG on (a per-game preset).
-// The PS3 ran this rule in Ecco the Dolphin ("everything looked right").
-// Wii-untested. 0=off (legacy W*density, default), 1=on (density/W).
-// Default OFF since 2026-11-12: Walt Disney Magical Racing Tour needs fog=on +
-// fog_index=off (Dolphin: fog_index=on gave the 8-bit VRAM write flood/hang),
-// and the density/W rule is only backed by Flycast's GLES path, not proven.
-int g_fog_index_preset = 0;
-
-extern "C" {
-  int get_fog_index_preset() { return g_fog_index_preset; }
-}
-
 int g_fixed_depth_preset = 0; // 0=off (per-vertex min/max W tracking, legacy), 1=wide fixed planes [0.0001..100000] (safe, coarse Z), 2=tight fixed planes [0.1..25000] (finer Z, extreme near/far geometry clips)
 
 int g_legacy_depth_preset = 0; // 0=off, 1=reproduce the 1bb8c27 depth pipeline verbatim: fixed planes NEAR=0.001/FAR=10000*1.001, vert_base 1/W clamp at 0.001 (not 0.0001), and no per-vertex tracking or margin/HUD vertex fixups. Overrides fixed_depth. Buggy Heat: logo + VMU screen + gameplay were all correct there.
@@ -3747,7 +3730,6 @@ void checkBiosFiles()
 #define OPT_TA_GUARD    133  // Page 2 (GRAPHICS)
 #define OPT_GDROM_SPINUP 134 // Page 6 (GD-ROM)
 #define OPT_INF_VTX     135  // Page 2 (GRAPHICS)
-#define OPT_FOG_INDEX   136  // Page 2 (GRAPHICS)
 #define OPT_RTC_HOST    137  // Page 9 (CORE MEM)
 #define OPT_IDLE_KAMUI  138  // Page 7 (CORE CPU)
 #define OPT_IDLE_SHINOBI 139 // Page 7 (CORE CPU)
@@ -3826,7 +3808,6 @@ static const int OPT_PAGE1_ROWS[] = {
   OPT_DECAL_ALPHA,
   OPT_SEAM_FIX,
   OPT_FOG,
-  OPT_FOG_INDEX,
   OPT_BG_POLY,
   OPT_RGB565_OPAQUE_ALPHA,
   OPT_JOJO_FIX,
@@ -4473,15 +4454,6 @@ bool displayOptionsMenu()
       case 1: printf("[< ON (PER POLY)     >]"); break;
     }
     printf(" distance haze (racers/outdoors)");
-    printf("\n");
-
-    // --- Row: FOG_INDEX - fog table indexed by density/W (gxRend.cpp FogTableLookup) ---
-    printf("%s FOG INDEX FIX  : ", (selectedRow == OPT_FOG_INDEX) ? MENU_CURSOR : MENU_NOCURSOR);
-    switch (g_fog_index_preset) {
-      case 0: printf("[< OFF (W*DENSITY)   >]"); break;
-      case 1: printf("[< ON (DENSITY/W)    >]"); break;
-    }
-    printf(" fog table by 1/W, as the PVR");
     printf("\n");
 
     // --- Row: Background polygon rendering ---
@@ -5927,7 +5899,6 @@ bool displayOptionsMenu()
         case OPT_TA_GUARD:       g_ta_guard_preset        = (g_ta_guard_preset        + 1) % 2; break;
         case OPT_GDROM_SPINUP:   g_gdrom_spinup_preset    = (g_gdrom_spinup_preset    + 1) % 2; break;
         case OPT_INF_VTX:        g_inf_vtx_preset         = (g_inf_vtx_preset         + 1) % 2; break;
-        case OPT_FOG_INDEX:      g_fog_index_preset       = (g_fog_index_preset       + 1) % 2; break;
         case OPT_RTC_HOST:       g_rtc_host_preset        = (g_rtc_host_preset        + 1) % 2; break;
         case OPT_IDLE_KAMUI:     g_idle_kamui_preset      = (g_idle_kamui_preset      + 1) % 2; break;
         case OPT_IDLE_HOOK:      g_idle_hook_preset       = (g_idle_hook_preset       + 1) % 2; break;
@@ -6111,7 +6082,6 @@ bool displayOptionsMenu()
         case OPT_TA_GUARD:       g_ta_guard_preset        = (g_ta_guard_preset        + 1) % 2; break;
         case OPT_GDROM_SPINUP:   g_gdrom_spinup_preset    = (g_gdrom_spinup_preset    + 1) % 2; break;
         case OPT_INF_VTX:        g_inf_vtx_preset         = (g_inf_vtx_preset         + 1) % 2; break;
-        case OPT_FOG_INDEX:      g_fog_index_preset       = (g_fog_index_preset       + 1) % 2; break;
         case OPT_RTC_HOST:       g_rtc_host_preset        = (g_rtc_host_preset        + 1) % 2; break;
         case OPT_IDLE_KAMUI:     g_idle_kamui_preset      = (g_idle_kamui_preset      + 1) % 2; break;
         case OPT_IDLE_HOOK:      g_idle_hook_preset       = (g_idle_hook_preset       + 1) % 2; break;
@@ -7452,7 +7422,6 @@ int main(int argc, wchar *argv[])
     printf("TA Guard       : %s\n", g_ta_guard_preset ? "ON (SKIP RECORD)" : "OFF (DIE)");
     printf("GDROM Spinup   : %s\n", g_gdrom_spinup_preset ? "ON (BUSY 3 SEC)" : "OFF (NODISC)");
     printf("Inf Vertex Drop: %s\n", g_inf_vtx_preset ? "ON (SPLIT STRIP)" : "OFF (NAN TO GX)");
-    printf("Fog Index Fix  : %s\n", g_fog_index_preset ? "ON (DENSITY/W)" : "OFF (W*DENSITY)");
     printf("RTC From Host  : %s\n", g_rtc_host_preset ? "ON (WII CLOCK)" : "OFF (SAVED VALUE)");
     printf("Idle Kamui     : %s\n", g_idle_kamui_preset ? "ON (1 TURN/SLICE)" : "OFF (LEGACY)");
     printf("Idle Hook      : %s\n", g_idle_hook_preset ? "ON (1 TURN/SLICE)" : "OFF (LEGACY)");
