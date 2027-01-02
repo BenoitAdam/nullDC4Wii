@@ -33,6 +33,7 @@ extern int g_vq_cmpr_preset;
 
 extern int g_fog_preset;
 extern int g_vertex_color_preset;
+extern int g_float_color_fix_preset;
 extern int g_sprite_color_preset;
 extern int g_punch_through_preset;
 extern int g_trans_sort_preset;
@@ -223,6 +224,7 @@ static const InGameOptionRow kGraphicsRows[] =
     { "RENDER TO TEX",  &g_render_to_texture_preset, 4, kRenderToTex,"MIRRORS/TV SCREENS/SCOPE" },
     { "SPLIT SCREEN",   &g_split_screen_preset,      4, kSplitScreen,"FOR 2P/3P/4P. OFF IF JUST 1P" },
     { "VERTEX COLOR",   &g_vertex_color_preset,      2, kOffOn,      "CRAZY TAXI ARROW OR JSR LOGO" },
+    { "FLOAT COL FIX",  &g_float_color_fix_preset,   2, kOffOn,      "NEGATIVE LIGHT = BLACK, NOT WHITE" },
     { "SPRITE COLOR",   &g_sprite_color_preset,      2, kOffOn,      "SPRITE BASECOL. OFF = ALWAYS WHITE" },
     { "OFFSET COLOR",   &g_offset_color_preset,      2, kOffOn,      "SPECULAR. OFF FIXES WHITE TEXTURES" },
     { "FOG",            &g_fog_preset,               2, kOffOn,      "DISTANCE HAZE (RACERS/OUTDOORS)" },

@@ -1348,6 +1348,15 @@ Static YUV artwork only, NOT movie playback - real (planar) FMV is unaffected ei
 
 Not the same as DECAL ALPHA (Page 2), which is alpha on decals.
 
+#### FLOAT COL FIX
+
+| Mode | Settings | Rendering |
+|------|----------| ------------------------- |
+| **OFF (legacy, default)** | A negative floating-point vertex colour wraps to full brightness | Areas darkened below zero show up lit |
+| **ON (clamp 0..255)** | Floating-point vertex colours clamp at both ends, like the PVR | Negative light is black |
+
+Only affects games that send floating-point vertex colours. When ON, `/ndclog.txt` gets a `[flcol]` line if the game uses them, and a second one at the first negative colour.
+
 #### TA ARENA FIX
 
 | Mode | Settings | Rendering |

@@ -916,6 +916,11 @@ int g_pal_stride_fix_preset = 1;
 // colour 0 on its Decal world + lightmap strips: the whole level went black.
 // See DECAL_FIX() in gxRend.cpp.
 int g_decal_fix_preset = 1;
+// 0 = off (default, legacy: a NEGATIVE float vertex colour wraps to 255, full
+// brightness). 1 = on: float vertex colours saturate to 0..255 like the PVR, so
+// negative = black. Tried for Code Veronica's intro cell being visible before
+// the lighter is lit: did not fix it. See FLOAT_COLOR_FIX() in gxRend.cpp.
+int g_float_color_fix_preset = 0;
 // 0 = off (legacy: the TA vertex/strip/param arenas have no bounds, and a
 // render that lands while the TA is mid-strip leaves that strip to end against
 // the previous frame's lists[0] count -- a huge count, GX_Begin's u16 count
@@ -975,6 +980,7 @@ extern "C" {
   int get_tlut_fix_preset() { return g_tlut_fix_preset; }
   int get_pal_stride_fix_preset() { return g_pal_stride_fix_preset; }
   int get_decal_fix_preset() { return g_decal_fix_preset; }
+  int get_float_color_fix_preset() { return g_float_color_fix_preset; }
   int get_ta_arena_fix_preset() { return g_ta_arena_fix_preset; }
   int get_ta_ctx_fix_preset() { return g_ta_ctx_fix_preset; }
   int get_vbl_fb_fix_preset() { return g_vbl_fb_fix_preset; }
@@ -3763,6 +3769,7 @@ void checkBiosFiles()
 #define OPT_AICA_DMA_READ 155 // Page 5 (AUDIO)
 #define OPT_MMIO64_FIX  156  // Page 9 (CORE MEM)
 #define OPT_PAL_STRIDE_FIX 157 // Page 14 (FIXES)
+#define OPT_FLOAT_COLOR_FIX 170 // Page 14 (FIXES)
 #define OPT_EXIT_FIX    90   // Page 14 (FIXES)
 #define OPT_ROW_COUNT   67
 
@@ -4011,6 +4018,7 @@ static const int OPT_PAGE13_ROWS[] = {
   OPT_TLUT_FIX,
   OPT_PAL_STRIDE_FIX,
   OPT_DECAL_FIX,
+  OPT_FLOAT_COLOR_FIX,
   OPT_ARM7_RESET_FIX,
   OPT_EXIT_FIX
 };
@@ -5751,6 +5759,15 @@ bool displayOptionsMenu()
       case 1: printf("[< ON (DEFAULT)      >]"); break;
     }
     printf(" black world textures (SoF)");
+    printf("\n");
+
+    // --- Row: FLOAT COL FIX - negative float vertex colours clamp to 0 ---
+    printf("%s FLOAT COL FIX  : ", (selectedRow == OPT_FLOAT_COLOR_FIX) ? MENU_CURSOR : MENU_NOCURSOR);
+    switch (g_float_color_fix_preset) {
+      case 0: printf("[< OFF (LEGACY)      >]"); break;
+      case 1: printf("[< ON (CLAMP 0..255) >]"); break;
+    }
+    printf(" negative light = black");
     printf("\n\n");
 
     // --- Row: ARM7_RESET_FIX - ARM7 reset enters SVC, clears the FIQ latch (arm7.cpp) ---
@@ -5973,6 +5990,7 @@ bool displayOptionsMenu()
         case OPT_TLUT_FIX:       g_tlut_fix_preset        = (g_tlut_fix_preset        + 1) % 2; break;
         case OPT_PAL_STRIDE_FIX: g_pal_stride_fix_preset  = (g_pal_stride_fix_preset  + 1) % 2; break;
         case OPT_DECAL_FIX:      g_decal_fix_preset       = (g_decal_fix_preset       + 1) % 2; break;
+        case OPT_FLOAT_COLOR_FIX: g_float_color_fix_preset = (g_float_color_fix_preset + 1) % 2; break;
         case OPT_TA_ARENA_FIX:   g_ta_arena_fix_preset    = (g_ta_arena_fix_preset    + 1) % 2; break;
         case OPT_TA_CTX_FIX:     g_ta_ctx_fix_preset      = (g_ta_ctx_fix_preset      + 1) % 2; break;
         case OPT_VBL_FB_FIX:     g_vbl_fb_fix_preset      = (g_vbl_fb_fix_preset      + 1) % 2; break;
@@ -6156,6 +6174,7 @@ bool displayOptionsMenu()
         case OPT_TLUT_FIX:       g_tlut_fix_preset        = (g_tlut_fix_preset        + 1) % 2; break;
         case OPT_PAL_STRIDE_FIX: g_pal_stride_fix_preset  = (g_pal_stride_fix_preset  + 1) % 2; break;
         case OPT_DECAL_FIX:      g_decal_fix_preset       = (g_decal_fix_preset       + 1) % 2; break;
+        case OPT_FLOAT_COLOR_FIX: g_float_color_fix_preset = (g_float_color_fix_preset + 1) % 2; break;
         case OPT_TA_ARENA_FIX:   g_ta_arena_fix_preset    = (g_ta_arena_fix_preset    + 1) % 2; break;
         case OPT_TA_CTX_FIX:     g_ta_ctx_fix_preset      = (g_ta_ctx_fix_preset      + 1) % 2; break;
         case OPT_VBL_FB_FIX:     g_vbl_fb_fix_preset      = (g_vbl_fb_fix_preset      + 1) % 2; break;
@@ -7341,6 +7360,7 @@ int main(int argc, wchar *argv[])
     printf("TLUT fix       : %s\n", g_tlut_fix_preset ? "ON (PER-RENDER COPY)" : "OFF (RING)");
     printf("Pal stride fix : %s\n", g_pal_stride_fix_preset ? "ON (PALETTE NOT STRIDE)" : "OFF (LEGACY)");
     printf("Decal fix      : %s\n", g_decal_fix_preset ? "ON (TEXTURE ONLY)" : "OFF (MODULATE)");
+    printf("Float color fix: %s\n", g_float_color_fix_preset ? "ON (CLAMP 0..255)" : "OFF (NEGATIVE WRAPS TO 255)");
     printf("TA arena fix   : %s\n", g_ta_arena_fix_preset ? "ON (BOUNDED + CARRY)" : "OFF (LEGACY)");
     printf("TA ctx fix     : %s\n", g_ta_ctx_fix_preset ? "ON (SPLIT AT LIST INIT)" : "OFF (LEGACY)");
     printf("VBlank fb fix  : %s\n", g_vbl_fb_fix_preset ? "ON (NO VRAM BLIT AFTER 3D)" : "OFF (MAGIC WORD ONLY)");

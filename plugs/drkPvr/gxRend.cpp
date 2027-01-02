@@ -413,6 +413,22 @@ extern "C" int get_decal_alpha_preset();
 extern "C" int get_decal_fix_preset();
 #define DECAL_FIX() (get_decal_fix_preset() == 1)
 
+// Float vertex colour clamp (float_color_fix)
+//
+// The TA's floating colour formats (Col_Type 1: vertex types 1, 5, 6) carry
+// unclamped floats, and the PVR saturates them to 0..255 - a negative
+// component is 0. FLCOL() converted straight to u32: the compiler emits
+// fctiwz, so -0.1 becomes 0xFFFFFFE7, and the "> 255" test then turns it into
+// 255. A component pushed below zero (subtractive light, a fade past black)
+// came out at FULL brightness instead of black.
+//
+// ON converts to s32 and clamps both ends. NaN gives 0x80000000, so 0.
+// Tried for Resident Evil Code Veronica (intro cell visible before the
+// lighter is lit): did NOT fix it. The [flcol] lines in /ndclog.txt tell whether
+// the game uses float colours at all, and whether one was ever negative.
+extern "C" int get_float_color_fix_preset();
+#define FLOAT_COLOR_FIX() (get_float_color_fix_preset() == 1)
+
 // TA arena fix (ta_arena_fix) -- GitHub issue #16, "GFX FIFO: Unknown Opcode"
 // after a stretch of mad vertices (18 Wheeler, Castlevania HALL, Demolition
 // Racer, Magforce Racing, Moho, NHL 2K, South Park Rally, Test Drive 6 2P).
@@ -1007,11 +1023,20 @@ static unsigned s_logo_sig_used = 0; // signature-triggered passes so far (LOGO_
 // it: ~1150 OP + ~1150 TR (lightmap, Src Zero/Dst OtherColor) strips per frame
 // are ShadInstr 0 = Decal with col=00000000, and this renderer modulated Decal by
 // the vertex colour -> DECAL_FIX() (GX_REPLACE). Safe to re-arm.
+// 2027-01-01, Resident Evil Code Veronica (intro cell should be black until the
+// lighter is lit): the 400-pass burst landed on the scene BEFORE the cell, and
+// the 160-strip cap hid every translucent strip. Now a cut (strip count jumps by
+// more than a quarter) or switching SCENE LOG on also dumps single passes, at the
+// SCN_CHASE offsets; TR strips are listed past the cap; and each dump prints
+// [SCN] FOG / LIGHT / MODVOL / BG lines. (modvol= in SUMMARY is always 0: the TA
+// decoder drops modifier volumes before they reach lists[]; read MODVOL instead.)
 #define SCENE_DEBUG_LOG 1 // compiled in; runtime-gated by SCENE_LOG()
 
 #define SCN_BURST        4    // passes per burst (consecutive passes are nearly
                               // identical; 4 is plenty and keeps the SD log small)
 #define SCN_QUIET_PASSES 400  // render passes of quiet between bursts
+#define SCN_CHASE_GAP    220  // min passes between two cut-triggered series
+#define SCN_MAX_TR       120  // TR strips listed past SCN_MAX_STRIPS
 #define SCN_HEARTBEAT    120  // proof-of-life line every N passes, always
 #define SCN_RAW_BLOCKS   96   // [RAW] 32-byte TA blocks dumped unparsed per burst
 #define SCN_MAX_STRIPS   160 // per-strip lines per dumped pass. Was 40, which
@@ -3229,6 +3254,15 @@ VertexList *carry_trans_lst = 0; // carried pass's own TR boundary (0 = none)
 VertexList *rtt_lst_end = 0;
 bool g_rtt_keep_cached = false;
 bool g_scene_log_cached = false; // SCENE_LOG(), refreshed once per frame
+// [SCN] MODVOL: modifier volumes the TA decoder received (and dropped) since the
+// last render, [0] = opaque list, [1] = translucent list. Log only.
+static u32 g_scn_mv_hdr[2] = { 0, 0 };
+static u32 g_scn_mv_tri    = 0;
+// [2D] counters kept by VBlank(), only while SCENE LOG is on: VRAM pictures
+// presented, and pictures VBL_FB_FIX() refused although the game had overwritten
+// the marker (i.e. it drew into the framebuffer itself after a 3D frame).
+static u32 g_scn_vfb       = 0;
+static u32 g_scn_vfb_gated = 0;
 
 u32 carry_clip_x = 0, carry_clip_y = 0;
 u32 carry_clip_w = 0, carry_clip_h = 0;
@@ -3285,6 +3319,9 @@ bool g_sprite_color_cached = false;
 // the preset can't change mid-frame anyway.
 bool g_vertex_color_cached = false;
 bool g_offset_color_fix_cached = false; // same idea, for OFFSET_COLOR_FIX()
+bool g_float_color_fix_cached  = false; // same idea, for FLOAT_COLOR_FIX()
+static bool s_flcol_used_logged = false; // [flcol] one-shot lines, see FLCOL()
+static bool s_flcol_neg_logged  = false;
 bool g_fog_cached              = false; // same idea, for FOG(): makes the TA
                                         // decoder keep a polygon's offset-colour
                                         // ALPHA (the per-vertex fog coefficient)
@@ -4032,6 +4069,7 @@ void reset_vtx_state()
   g_vertex_color_cached = VERTEX_COLOR();
   g_sprite_color_cached     = SPRITE_COLOR();
   g_offset_color_fix_cached = OFFSET_COLOR_FIX();
+  g_float_color_fix_cached  = FLOAT_COLOR_FIX();
   g_fog_cached              = FOG();
   g_split_screen_cached     = SPLIT_SCREEN();
   g_legacy_depth_cached     = LEGACY_DEPTH();
@@ -12591,6 +12629,8 @@ void VBlank()
   // asks for a VRAM present -- Flycast: render_called + per-vblank fb watch.
   if ((vbl_3d || s_cmp_active) && VBL_FB_FIX())
   {
+    if (g_scene_log_cached && fb_needs_present())
+      g_scn_vfb_gated++; // [2D]
     fb_stamp_present_magic_at(FB_R_SOF1);
     s_toyr_gate++;
     return;
@@ -12606,6 +12646,8 @@ void VBlank()
     FB_R_SOF1, (int)FB_R_CTRL.fb_depth);
 
   s_toyr_vfb++;
+  if (g_scene_log_cached)
+    g_scn_vfb++; // [2D]
   PresentFramebuffer();
   s_did_3d_render = false;
   FrameCount++;
@@ -13663,6 +13705,223 @@ extern u32 g_scn_raw_left;        // ta.cpp: [RAW] blocks still to print (0 = du
 static u32 s_scn_pass_no     = 0; // every StartRender, ever
 static u32 s_scn_burst       = 0; // passes logged in the current burst
 static u32 s_scn_quiet_until = 0; // pass number the next burst may start at
+static bool s_scn_was_off    = false; // a pass went by with SCENE LOG off
+
+// ── [2D] part of SCENE LOG (2027-01-01, Code Veronica dark cell) ─────────────
+// Two different things get called "2D", and only the first is FRAMEBUFFER_2D():
+//   a) pictures that reach the screen through VRAM: a bit-24 pass, or the CPU/DMA
+//      writing the framebuffer. This renderer never writes its 3D picture to
+//      VRAM (only the marker at pixel 0, and RTT), so if the sampled framebuffer
+//      contents change, the game did it. No hook in the VRAM write path needed.
+//   b) flat polygons (all vertices at one W) laid over the scene: fades, black
+//      masks, HUD. They go through the TA like the rest; the preset is not
+//      involved. Full-screen ones are followed on EVERY pass.
+// Also counted: textures that point into the framebuffer, i.e. the game re-using
+// the picture it just rendered, which needs the 3D frame in VRAM.
+#define SCN_2D_LINES 250 // change-triggered [2D] lines per run
+#define SCN_2D_LIST  60  // flat strips listed per dump
+
+static int s_2d_lines = 0;
+static u32 s_2d_b24 = 0, s_2d_b24_empty = 0, s_2d_fbw = 0, s_2d_fbtex = 0;
+
+struct ScnFlat { float x0, y0, x1, y1, w; int cover; int inf; bool flat; };
+
+// Screen box of a strip (x,y are W-prescaled), share of 640x480 it covers in %,
+// and how many vertices have 1/W = +inf (W = 0: INF_VTX drops those).
+static void scn_flat_box(const Vertex *v, s32 c, ScnFlat &o)
+{
+  o.x0 = o.y0 = 1e30f; o.x1 = o.y1 = -1e30f;
+  o.w = 0.0f; o.cover = 0; o.inf = 0; o.flat = false;
+  float w0 = 1e30f, w1 = 0.0f;
+  for (s32 i = 0; i < c; i++)
+  {
+    const float z = v[i].z;
+    if (!(z > 0.0f)) { o.inf++; continue; }
+    const float x = v[i].x / z, y = v[i].y / z;
+    if (x < o.x0) o.x0 = x;
+    if (x > o.x1) o.x1 = x;
+    if (y < o.y0) o.y0 = y;
+    if (y > o.y1) o.y1 = y;
+    if (z < w0) w0 = z;
+    if (z > w1) w1 = z;
+  }
+  if (c - o.inf < 3)
+    return;
+  o.w    = w0;
+  o.flat = (w1 - w0) <= 0.001f * w1;
+  const float cx0 = o.x0 > 0.0f ? o.x0 : 0.0f, cx1 = o.x1 < 640.0f ? o.x1 : 640.0f;
+  const float cy0 = o.y0 > 0.0f ? o.y0 : 0.0f, cy1 = o.y1 < 480.0f ? o.y1 : 480.0f;
+  if (cx1 > cx0 && cy1 > cy0)
+    o.cover = (int)((cx1 - cx0) * (cy1 - cy0) * (100.0f / (640.0f * 480.0f)) + 0.5f);
+}
+
+// True when a texture address (64-bit layout) lies inside the framebuffer at
+// `sof` (32-bit layout; both banks of one 32-bit range share one 64-bit range).
+static bool scn_tex_in_fb(u32 tex, u32 sof, u32 bytes)
+{
+  const u32 lo = (sof & 0x3FFFFC) << 1;
+  return tex >= lo && tex < lo + bytes * 2;
+}
+
+static void scn_2d_totals()
+{
+  printf("[2D] totals: bit24 passes=%u (%u empty) | game wrote framebuffer=%u times | VRAM "
+         "pictures shown=%u refused by VBL_FB_FIX=%u | strips textured from framebuffer=%u\n",
+         s_2d_b24, s_2d_b24_empty, s_2d_fbw, g_scn_vfb, g_scn_vfb_gated, s_2d_fbtex);
+}
+
+// Every pass while SCENE LOG is on. Prints on change only.
+static void scn_2d_watch(bool b24)
+{
+  if (b24)
+  {
+    s_2d_b24++;
+    if (curVTX == vertices) s_2d_b24_empty++;
+    if (s_2d_b24 <= 8)
+      printf("[2D] bit24 pass=%u W_SOF1=%08X vtx=%d: this is what 2D FRAMEBUFFER / RTT act on\n",
+             s_scn_pass_no, (u32)FB_W_SOF1, (int)(curVTX - vertices));
+  }
+
+  // a) framebuffer contents, sampled every 32 pixels; pixel 0 (our marker) is
+  //    never on the grid.
+  const u32 stride = (FB_W_LINESTRIDE & 0x1FF) * 8;
+  static struct { u32 base, hash; } fb[4];
+  static int fb_n = 0;
+  const u32 sof[2] = { (u32)FB_W_SOF1 & VRAM_MASK & ~3u, (u32)FB_R_SOF1 & VRAM_MASK & ~3u };
+  for (int k = 0; k < 2 && !b24 && stride; k++)
+  {
+    if (k == 1 && sof[1] == sof[0])
+      break;
+    u32 hash = 2166136261u, lit = 0;
+    for (u32 y = 16; y < 480; y += 32)
+      for (u32 x = 16; x < 640; x += 32)
+      {
+        const u32 px = vri(sof[k] + y * stride + x * 2);
+        hash = (hash ^ px) * 16777619u;
+        if (px) lit++;
+      }
+    int s = 0;
+    while (s < fb_n && fb[s].base != sof[k]) s++;
+    const bool known = s < fb_n;
+    if (!known)
+    {
+      if (fb_n == 4)
+        continue;
+      fb[fb_n++].base = sof[k];
+    }
+    else if (fb[s].hash == hash)
+      continue;
+    else
+      s_2d_fbw++;
+    fb[s].hash = hash;
+    if (s_2d_lines < SCN_2D_LINES)
+    {
+      s_2d_lines++;
+      printf("[2D] framebuffer %06X %s pass=%u: %u of 300 samples not black\n", sof[k],
+             known ? "WRITTEN BY THE GAME" : "first seen", s_scn_pass_no, lit);
+    }
+  }
+
+  // b) full-screen flat layers, and textures taken from the framebuffer.
+  int full = 0, top = -1, fbtex = 0;
+  u32 top_col = 0, top_tsp = 0, top_tex = 0;
+  float top_w = 0.0f;
+  const Vertex    *v   = vertices;
+  const PolyParam *mod = listModes, *cur = mod;
+  for (const VertexList *l = lists; l != curLST; l++)
+  {
+    s32 c = l->count;
+    if (c < 0)
+      cur = mod++;
+    c &= 0x7FFF;
+    const u32 tex = (u32)((cur->tcw.NO_PAL.TexAddr << 3) & VRAM_MASK);
+    if (cur->pcw.Texture && (scn_tex_in_fb(tex, sof[0], stride * 480)
+                          || scn_tex_in_fb(tex, sof[1], stride * 480)))
+      fbtex++;
+    if (c >= 3)
+    {
+      ScnFlat b;
+      scn_flat_box(v, c, b);
+      if (b.flat && b.cover >= 70)
+      {
+        full++;
+        if ((cur->pcw.ListType & 7) == 2) // the last translucent one is on top
+        {
+          top     = (int)(l - lists);
+          top_col = v[0].col;
+          top_tsp = cur->tsp.full;
+          top_tex = cur->pcw.Texture ? tex : 0xFFFFFFFFu;
+          top_w   = b.w;
+        }
+      }
+    }
+    v += c;
+  }
+  s_2d_fbtex += fbtex;
+
+  static int p_full = -1, p_fbtex = 0;
+  static bool p_top = false;
+  static u32 p_col = 0, p_tsp = 0, p_tex = 0;
+  bool chg = full != p_full || (top >= 0) != p_top || top_tsp != p_tsp || top_tex != p_tex
+          || (fbtex != 0) != (p_fbtex != 0);
+  for (int sh = 0; sh < 32; sh += 8) // a fade: one line per 1/8 of the way
+  {
+    const int d = (int)((top_col >> sh) & 0xFF) - (int)((p_col >> sh) & 0xFF);
+    if (d >= 32 || d <= -32) chg = true;
+  }
+  if (!chg || s_2d_lines >= SCN_2D_LINES)
+    return;
+  p_full = full; p_top = top >= 0; p_col = top_col; p_tsp = top_tsp; p_tex = top_tex;
+  p_fbtex = fbtex;
+  s_2d_lines++;
+  printf("[2D] pass=%u strips=%d full-screen layers=%d fb-textured=%d", s_scn_pass_no,
+         (int)(curLST - lists), full, fbtex);
+  if (top >= 0)
+    printf(" | top TR #%d ABGR=%08X W=%g tsp=%08X tex=%s%06X", top, top_col, top_w, top_tsp,
+           top_tex == 0xFFFFFFFFu ? "none/" : "", top_tex & 0xFFFFFF);
+  printf("%s\n", s_2d_lines == SCN_2D_LINES ? " (last one: line budget spent)" : "");
+  fflush(stdout);
+}
+
+// Part of a dump: every flat strip, plus any strip losing vertices to W = 0.
+static void scn_2d_list()
+{
+  scn_2d_totals();
+  int n = 0;
+  const Vertex    *v   = vertices;
+  const PolyParam *mod = listModes, *cur = mod;
+  for (const VertexList *l = lists; l != curLST; l++)
+  {
+    s32 c = l->count;
+    if (c < 0)
+      cur = mod++;
+    c &= 0x7FFF;
+    ScnFlat b;
+    scn_flat_box(v, c, b);
+    // Opaque flat strips are mostly walls facing the camera: only large ones.
+    if (b.inf || (b.flat && ((cur->pcw.ListType & 7) != 0 || b.cover >= 25)))
+    {
+      if (n++ < SCN_2D_LIST)
+      {
+        printf("[2D]  #%04d lt=%u cnt=%d W=%g cover=%d%% x=%.0f..%.0f y=%.0f..%.0f ABGR=%08X/%08X "
+               "src=%u dst=%u shad=%u dm=%u zw=%u fog=%u",
+               (int)(l - lists), (u32)(cur->pcw.ListType & 7), (int)c, b.w, b.cover,
+               b.x0, b.x1, b.y0, b.y1, v[0].col, c > 0 ? v[c - 1].col : 0,
+               (u32)cur->tsp.SrcInstr, (u32)cur->tsp.DstInstr, (u32)cur->tsp.ShadInstr,
+               (u32)cur->isp.DepthMode, (u32)cur->isp.ZWriteDis, (u32)cur->tsp.FogCtrl);
+        if (cur->pcw.Texture)
+          printf(" tex=%06X fmt=%u", (u32)((cur->tcw.NO_PAL.TexAddr << 3) & VRAM_MASK),
+                 (u32)cur->tcw.NO_PAL.PixelFmt);
+        if (b.inf)
+          printf(" INF=%d (vertices at 1/W=inf, not drawn)", b.inf);
+        printf("\n");
+      }
+    }
+    v += c;
+  }
+  if (n > SCN_2D_LIST)
+    printf("[2D]  ... %d more\n", n - SCN_2D_LIST);
+}
 
 // This walks the whole frame, [lists, curLST), rather than tracking cursors
 // from the previous dump the way ss_dump_pass() does. DoRender() ends in
@@ -13675,6 +13934,46 @@ static void scene_dump_pass()
 {
   s_scn_pass_no++;
   const bool b24 = (FB_W_SOF1 & 0x1000000) != 0;
+
+  // Modifier volumes of THIS pass: taken and cleared on every pass.
+  const u32 mv_op = g_scn_mv_hdr[0], mv_tr = g_scn_mv_hdr[1], mv_tri = g_scn_mv_tri;
+  g_scn_mv_hdr[0] = g_scn_mv_hdr[1] = g_scn_mv_tri = 0;
+
+  // Cut / switch-on trigger: single-pass dumps at these offsets, so a short scene
+  // is caught, and so is how its light changes. A game that alternates two
+  // very different passes would look like a cut every time: SCN_CHASE_GAP
+  // bounds that.
+  static const u16 s_chase_at[] = { 3, 40, 80, 120, 160, 200 };
+  static const int CHASE_N = (int)(sizeof(s_chase_at) / sizeof(s_chase_at[0]));
+  static u32 s_chase_t0    = 0;       // pass the series started at
+  static int s_chase_i     = CHASE_N; // next offset; CHASE_N = no series running
+  static int s_last_strips = 0;
+  {
+    const int  strips = (int)(curLST - lists);
+    const int  d      = (strips > s_last_strips) ? strips - s_last_strips
+                                                 : s_last_strips - strips;
+    const int  big    = (strips > s_last_strips) ? strips : s_last_strips;
+    const bool turned_on = s_scn_was_off; // passes went by unlogged
+    const bool cut       = !b24 && strips >= 32 && d * 4 > big
+                        && (s_scn_pass_no - s_chase_t0) >= SCN_CHASE_GAP;
+    s_scn_was_off = false;
+    if (!b24)
+      s_last_strips = strips;
+    if (turned_on || cut)
+    {
+      s_chase_t0 = s_scn_pass_no;
+      s_chase_i  = 0;
+      printf("[SCN] >>> %s at pass=%u strips=%d: dumps follow\n",
+             turned_on ? "switched on" : "scene cut", s_scn_pass_no, strips);
+    }
+  }
+  if (s_chase_i < CHASE_N && s_scn_burst == 0
+      && (s_scn_pass_no - s_chase_t0) >= s_chase_at[s_chase_i])
+  {
+    s_chase_i++;
+    s_scn_burst = SCN_BURST - 1; // one pass only, no [RAW] blocks
+  }
+  scn_2d_watch(b24);
 
   // Heartbeat: unconditional, cheap, and the single most useful line if the
   // burst dump below never appears — it proves StartRender is running at all,
@@ -13689,6 +13988,7 @@ static void scene_dump_pass()
            TransLST ? (int)(TransLST - lists) : -1,
            PTLST    ? (int)(PTLST    - lists) : -1,
            get_framebuffer_2d(), get_render_to_texture_preset());
+    scn_2d_totals();
     fflush(stdout);
   }
 
@@ -13748,7 +14048,34 @@ static void scene_dump_pass()
            (u32)PARAM_BASE, (u32)FPU_PARAM_CFG, (u32)ISP_FEED_CFG,
            (u32)TA_GLOB_TILE_CLIP, (u32)FPU_SHAD_SCALE, (u32)HALF_OFFSET,
            (u32)FPU_CULL_VAL, (u32)FPU_PERP_VAL);
+
+    // How the game can darken a scene besides drawing something over it.
+    printf("[SCN]     FOG preset=%d index=%d COL_RAM=%08X COL_VERT=%08X DENSITY=%08X "
+           "CLAMP=%08X..%08X table",
+           get_fog_preset(), get_fog_index_preset(), (u32)FOG_COL_RAM, (u32)FOG_COL_VERT,
+           (u32)FOG_DENSITY, (u32)FOG_CLAMP_MIN, (u32)FOG_CLAMP_MAX);
+    for (int i = 0; i < 128; i += 8)
+      printf(" %04X", (u32)(FOG_TABLE[i] & 0xFFFF));
+    printf(" %04X\n", (u32)(FOG_TABLE[127] & 0xFFFF));
+
+    printf("[SCN]     MODVOL received: OP hdr=%u TR hdr=%u tri=%u (never drawn) "
+           "SHADSCALE bit8=%u (1 = darken by factor %u/256)\n",
+           mv_op, mv_tr, mv_tri, (u32)((FPU_SHAD_SCALE >> 8) & 1), (u32)(FPU_SHAD_SCALE & 0xFF));
+
+    // Background plane, raw: ISP TSP TCW, then the vertices (x y z ... colour).
+    const u32 bgt = ISP_BACKGND_T;
+    const u32 bga = (PARAM_BASE & 0xF00000) + ((bgt >> 3) & 0x1FFFFF) * 4;
+    printf("[SCN]     BG T=%08X D=%08X at %06X:", bgt, (u32)ISP_BACKGND_D, bga);
+    for (u32 i = 0; i < 12; i++)
+      printf(" %08X", (u32)vri(bga + i * 4));
+    printf("\n");
   }
+
+  // [SCN] LIGHT: every vertex colour of the pass, [0] = OP, [1] = TR. Tells
+  // "the game sent a lit room" from "the game sent a dark one".
+  struct LightRow { u32 n, black, r, g, b, peak; } light[2];
+  memset(light, 0, sizeof(light));
+  int tr_extra = 0, strips_shown = 0;
 
   u32 lt_count[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 
@@ -13776,6 +14103,21 @@ static void scene_dump_pass()
     c &= 0x7FFF;
 
     lt_count[cur->pcw.ListType & 7]++;
+
+    if ((cur->pcw.ListType & 7) == 0 || (cur->pcw.ListType & 7) == 2)
+    {
+      LightRow &lr = light[(cur->pcw.ListType & 7) ? 1 : 0];
+      for (s32 i = 0; i < c; i++)
+      {
+        const u32 vc = vtx[i].col;
+        const u32 r = vc & 0xFF, g = (vc >> 8) & 0xFF, b = (vc >> 16) & 0xFF;
+        lr.n++; lr.r += r; lr.g += g; lr.b += b;
+        if ((r | g | b) == 0) lr.black++;
+        if (r > lr.peak) lr.peak = r;
+        if (g > lr.peak) lr.peak = g;
+        if (b > lr.peak) lr.peak = b;
+      }
+    }
 
     {
       const u32 vcol = (c > 0) ? vtx[0].col : 0;
@@ -13819,7 +14161,11 @@ static void scene_dump_pass()
       if (s >= 0) sig[s].n++; else sig_lost++;
     }
 
-    if (idx < SCN_MAX_STRIPS)
+    const bool show = idx < SCN_MAX_STRIPS
+                   || ((cur->pcw.ListType & 7) == 2 && tr_extra++ < SCN_MAX_TR);
+    if (show)
+      strips_shown++;
+    if (show)
     {
       // Screen bbox: x,y are W-prescaled (screen x = x/W), same math the
       // [SS]/[LOGO] dumps use. W is the raw view depth (larger = farther).
@@ -13877,8 +14223,13 @@ static void scene_dump_pass()
     }
     vtx += c;
   }
-  if (idx > SCN_MAX_STRIPS)
-    printf("[SCN]  ... %d more strips not shown\n", idx - SCN_MAX_STRIPS);
+  if (idx > strips_shown)
+    printf("[SCN]  ... %d more strips not shown\n", idx - strips_shown);
+  for (int i = 0; i < 2; i++)
+    if (light[i].n)
+      printf("[SCN]     LIGHT %s: vtx=%u mean RGB=%u,%u,%u peak=%u black=%u%%\n",
+             i ? "TR" : "OP", light[i].n, light[i].r / light[i].n, light[i].g / light[i].n,
+             light[i].b / light[i].n, light[i].peak, light[i].black * 100 / light[i].n);
   {
     // One line per distinct render state over ALL strips (see the [SIG] note
     // above). first= is the strip index of its first member, addr/col/spc/tsp/
@@ -13904,6 +14255,7 @@ static void scene_dump_pass()
   printf("[SCN]     SUMMARY lt: OP=%u TR=%u PT=%u modvol=%u other=%u\n",
          lt_count[0], lt_count[2], lt_count[4], lt_count[1] + lt_count[3],
          lt_count[5] + lt_count[6] + lt_count[7]);
+  scn_2d_list();
 
   // stdout is a FILE on the SD card (InitRenderer freopens it to /ndclog.txt),
   // so it is fully buffered — without this, everything logged since the last
@@ -14633,6 +14985,8 @@ static void StartRender_inner()
 #if SCENE_DEBUG_LOG
   if (g_scene_log_cached)
     scene_dump_pass(); // same rule: must run BEFORE any path below returns
+  else
+    s_scn_was_off = true;
 #endif
 
   tet_census_pass(); // [TET] Sega Tetris slowdown probe; same rule, runs before any return
@@ -15044,8 +15398,43 @@ struct VertexDecoder
 #endif
   }
 
+  // FLOAT_COLOR_FIX(): saturating version of FLCOL(), see the macro doc.
+  static u32 FLCOL_SAT(const float *col)
+  {
+    s32 A = (s32)(col[0] * 255.0f);
+    s32 R = (s32)(col[1] * 255.0f);
+    s32 G = (s32)(col[2] * 255.0f);
+    s32 B = (s32)(col[3] * 255.0f);
+
+    if (!s_flcol_used_logged)
+    {
+      s_flcol_used_logged = true;
+      printf("[flcol] float vertex colours in use, clamp active\n");
+      fflush(stdout);
+    }
+    // One test for the usual case: all four already inside 0..255.
+    if ((u32)(A | R | G | B) > 255u)
+    {
+      if ((R | G | B) < 0 && !s_flcol_neg_logged)
+      {
+        s_flcol_neg_logged = true;
+        printf("[flcol] negative colour clamped to 0: A=%f R=%f G=%f B=%f\n",
+               col[0], col[1], col[2], col[3]);
+        fflush(stdout);
+      }
+      colclamp(0, 255, A);
+      colclamp(0, 255, R);
+      colclamp(0, 255, G);
+      colclamp(0, 255, B);
+    }
+    return ((u32)A << 24) | ((u32)B << 16) | ((u32)G << 8) | (u32)R;
+  }
+
   static u32 FLCOL(float *col)
   {
+    if (g_float_color_fix_cached)
+      return FLCOL_SAT(col);
+
     u32 A = col[0] * 255;
     u32 R = col[1] * 255;
     u32 G = col[2] * 255;
@@ -15584,6 +15973,7 @@ static void AppendSpriteVertex0B(TA_Sprite0B* sv)
   // ModVol Strip handling
   __forceinline static void StartModVol(TA_ModVolParam *param)
   {
+    g_scn_mv_hdr[(param->pcw.ListType & 2) ? 1 : 0]++; // [SCN] MODVOL
   }
   __forceinline static void ModVolStripEnd()
   {
@@ -15592,6 +15982,7 @@ static void AppendSpriteVertex0B(TA_Sprite0B* sv)
   // Mod Volume Vertex handlers
   __forceinline static void AppendModVolVertexA(TA_ModVolA *mvv)
   {
+    g_scn_mv_tri++; // [SCN] MODVOL
   }
   __forceinline static void AppendModVolVertexB(TA_ModVolB *mvv)
   {
@@ -15698,7 +16089,7 @@ bool InitRenderer()
   // there is no point looking for [SCN] lines.
   if (SCENE_LOG())
   {
-    printf("[SCN] scene pass logger ARMED (burst=%d, quiet=%d passes, heartbeat=%d)\n",
+    printf("[SCN] scene pass logger ARMED v3 (burst=%d, quiet=%d passes, heartbeat=%d, + scene cuts)\n",
            SCN_BURST, SCN_QUIET_PASSES, SCN_HEARTBEAT);
     fflush(stdout);
   }

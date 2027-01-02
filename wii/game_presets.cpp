@@ -844,6 +844,9 @@
                                 like the PVR. Off = texture x vertex colour
                                 (legacy). Fixes Soldier of Fortune's black
                                 level. Default on.
+        float_color_fix=on  <- on/off, float vertex colours saturate to 0..255
+                                like the PVR. Off (default) = a negative
+                                component wraps to 255, full brightness.
         ta_arena_fix=on     <- on/off, hard stops on the TA vertex/strip/param
                                 arenas, and a strip still open when the render
                                 starts is carried into the next frame instead
@@ -1657,6 +1660,7 @@ extern int g_tex_clamp_fix_preset;
 extern int g_tlut_fix_preset;
 extern int g_pal_stride_fix_preset;
 extern int g_decal_fix_preset;
+extern int g_float_color_fix_preset;
 extern int g_ta_arena_fix_preset;
 extern int g_ta_ctx_fix_preset;
 extern int g_vbl_fb_fix_preset;
@@ -1856,6 +1860,7 @@ struct GamePreset
     int tlut_fix;
     int pal_stride_fix;
     int decal_fix;
+    int float_color_fix;
     int ta_arena_fix;
     int ta_ctx_fix;
     int vbl_fb_fix;
@@ -2549,6 +2554,7 @@ static void apply_kv(GamePreset* p, const char* key, const char* val)
     else if (key_eq(key, "tlut_fix"))       p->tlut_fix       = parse_bool(val);
     else if (key_eq(key, "pal_stride_fix")) p->pal_stride_fix = parse_bool(val);
     else if (key_eq(key, "decal_fix"))      p->decal_fix      = parse_bool(val);
+    else if (key_eq(key, "float_color_fix")) p->float_color_fix = parse_bool(val);
     else if (key_eq(key, "ta_arena_fix"))   p->ta_arena_fix   = parse_bool(val);
     else if (key_eq(key, "ta_ctx_fix"))     p->ta_ctx_fix     = parse_bool(val);
     else if (key_eq(key, "vbl_fb_fix"))     p->vbl_fb_fix     = parse_bool(val);
@@ -2723,6 +2729,7 @@ static void preset_clear(GamePreset* cur)
     cur->tlut_fix       = -1;
     cur->pal_stride_fix = -1;
     cur->decal_fix      = -1;
+    cur->float_color_fix = -1;
     cur->ta_arena_fix   = -1;
     cur->ta_ctx_fix     = -1;
     cur->vbl_fb_fix     = -1;
@@ -2934,6 +2941,7 @@ static void preset_apply_fields(const GamePreset* p)
     if (p->tlut_fix       >= 0) { g_tlut_fix_preset       = p->tlut_fix;       printf("  tlut_fix       -> %d\n", p->tlut_fix);       }
     if (p->pal_stride_fix >= 0) { g_pal_stride_fix_preset = p->pal_stride_fix; printf("  pal_stride_fix -> %d\n", p->pal_stride_fix); }
     if (p->decal_fix      >= 0) { g_decal_fix_preset      = p->decal_fix;      printf("  decal_fix      -> %d\n", p->decal_fix);      }
+    if (p->float_color_fix >= 0) { g_float_color_fix_preset = p->float_color_fix; printf("  float_color_fix -> %d\n", p->float_color_fix); }
     if (p->ta_arena_fix   >= 0) { g_ta_arena_fix_preset   = p->ta_arena_fix;   printf("  ta_arena_fix   -> %d\n", p->ta_arena_fix);   }
     if (p->ta_ctx_fix     >= 0) { g_ta_ctx_fix_preset     = p->ta_ctx_fix;     printf("  ta_ctx_fix     -> %d\n", p->ta_ctx_fix);     }
     if (p->vbl_fb_fix     >= 0) { g_vbl_fb_fix_preset     = p->vbl_fb_fix;     printf("  vbl_fb_fix     -> %d\n", p->vbl_fb_fix);     }
